@@ -1,14 +1,43 @@
+<div align="center">
+
+<img src="docs/assets/icon.png" width="160" alt="Bloody: a smiling red drop between two curly braces">
+
 # Bloody
 
-An API framework for [Blood](https://github.com/anomalyco/blood). Write a function; its
-signature becomes the route, the access rule, the input checks, the error answers and the
-OpenAPI document.
+**Bloody strict APIs from plain functions.**
 
-> **Early and experimental.** Bloody needs Blood 0.0.19. Blood is pre-alpha and its
-> cryptography is unaudited, so do not run this in production.
+An API framework for [Blood](https://github.com/anomalyco/blood). Write a function.<br>
+Its signature is the contract.
+
+[![CI](https://github.com/onurceri/bloodyapi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/onurceri/bloodyapi/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-d7263d)](https://github.com/anomalyco/blood/releases/tag/v0.0.19)
+[![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)](#status-and-limits)
+
+[Quick start](#quick-start) · [Guide](docs/guide.md) · [Example app](examples/shop) · [For coding agents](AGENTS.md)
+
+</div>
+
+> [!WARNING]
+> **Not for production yet.** Blood is pre-alpha and its cryptography is unaudited. Bloody is just as young.
+
+## One function, one endpoint
 
 ```rust
 pub type Quantity = u32 where 1 <= self && self <= 100
+
+@derive(std.Json)
+pub struct NewOrder {
+    pub item: str,
+    pub quantity: Quantity,
+}
+
+@derive(Copy, bloody.Error)
+pub enum OrderError {
+    /// The item has no stock left.
+    @bloody.Error(status: 409)
+    OutOfStock,
+}
 
 /// Place an order
 @derive(bloody.Route)
@@ -19,27 +48,56 @@ pub fn post_orders(user: bloody.CurrentUser, _once: bloody.Once, input: NewOrder
 }
 ```
 
-| In the signature | What you get |
+There is no schema file and no error handler to keep in step. List the function once with `Route_for_post_orders(mut call)`, and Bloody reads the rest from its signature:
+
+| You write | You get |
 |---|---|
 | `post_orders` | `POST /orders`, answering `201` |
-| `user: bloody.CurrentUser` | `401` without a session, before the body is read |
-| `_once: bloody.Once` | a repeated request answers again without a second order |
-| `Quantity` | `422` that names the field and its rule; `minimum` and `maximum` in the document |
+| `user: bloody.CurrentUser` | `401` without a session, before the input is checked |
+| `_once: bloody.Once` | a repeated request gets the first answer, not a second order |
+| `input: NewOrder` | a checked JSON body, with `minimum` and `maximum` in the document |
 | `needs { Orders }` | what the endpoint touches, in the document and replaceable in tests |
 | `fails { OrderError }` | each error's status and code, in the answer and the document |
-| `fails { sql.Error }` | a plain `500` for the caller and the reason in your log |
+| `fails { sql.Error }` | a plain `500` for the caller, and the reason in your log |
 
-Leave the access out and the build stops:
+### Ask for 500 teas
 
-```text
-`get_orders_by_id` does not state who may call it. Add `user: bloody.CurrentUser`
-to require a session, or `_access: bloody.Public` to let anyone call it
+The answer, with line breaks added:
+
+```json
+{
+  "title": "Unprocessable Content",
+  "status": 422,
+  "code": "bad_input",
+  "detail": "quantity: expected Quantity (1 <= self && self <= 100)"
+}
 ```
 
-## Start a project
+### Ask for more coffee than there is
 
-Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), then build the
-`bloody` command and put it on your `PATH`:
+```json
+{
+  "title": "Conflict",
+  "status": 409,
+  "code": "out_of_stock",
+  "detail": "The item has no stock left."
+}
+```
+
+### Forget to say who may call it
+
+A handler that does not state its access stops the build. The compiler tells you what to write:
+
+```text
+`post_orders` does not state who may call it. Add `user: bloody.CurrentUser` to
+require a session, or `_access: bloody.Public` to let anyone call it
+```
+
+## Quick start
+
+**1.** Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) (Linux, or macOS on Apple silicon).
+
+**2.** Build the `bloody` command. `~/.local/bin` must be on your `PATH`:
 
 ```sh
 git clone https://github.com/onurceri/bloodyapi && cd bloodyapi
@@ -47,56 +105,97 @@ blood pkg lock
 blood build bloody.cli.main -o ~/.local/bin/bloody
 ```
 
+**3.** Start a project, in any folder outside the clone:
+
 ```sh
+cd ..
 bloody new journal && cd journal
+bloody check
 blood run journal.main
 ```
 
-You get accounts, a SQLite database, an example feature, tests and an `AGENTS.md`. Open
-<http://127.0.0.1:8080/docs>.
+Open <http://127.0.0.1:8080/docs>. You have accounts, a SQLite database, a notes feature with tests, and an `AGENTS.md`.
 
-`bloody check` type-checks, runs the tests and finds what a compiler cannot:
-
-```text
-notes.blood:24: repeatable_post: a repeated `post_notes` does its work twice; take `_once: bloody.Once`, or write `// repeats: <why that is fine>` above it
-```
-
-## Try the example
-
-From the same folder:
-
-```sh
-blood run shop.main
-```
-
-Open <http://127.0.0.1:8080/docs>, or create an account and use the `token` it returns:
+**4.** Create an account, then write a note with the `token` it returns:
 
 ```sh
 curl -X POST http://127.0.0.1:8080/users \
   -d '{"email":"ada@example.com","password":"correct horse"}'
 
-curl -X POST http://127.0.0.1:8080/orders \
-  -H 'Authorization: Bearer <token>' -H 'Idempotency-Key: my-first-order' \
-  -d '{"item":"tea","quantity":2}'
+curl -X POST http://127.0.0.1:8080/notes \
+  -H 'Authorization: Bearer <token>' -H 'Idempotency-Key: first-note' \
+  -d '{"text":"hello"}'
 ```
 
-The example keeps its data in `shop.db`.
+```json
+{"id":1,"text":"hello"}
+```
 
-The [guide](docs/guide.md) covers every rule. [`examples/shop`](examples/shop) is a whole app
-with tests. Coding agents should start with [AGENTS.md](AGENTS.md).
+For the orders shown above, run `blood run shop.main` in the clone. Set `PORT` if 8080 is taken.
 
-## What works today
+## `bloody check`
 
-- Routes, path values, query structs and JSON bodies, checked against their types
-- Required access on every handler
-- One error format: problem details with a stable `code`
-- OpenAPI 3.1 at `/openapi.json` and Swagger UI at `/docs` (loaded from a CDN)
-- Accounts and sessions in your database with `bloody.auth`, with a limit on password guesses
-- Idempotency keys with `bloody.once`, and lists in pages
-- `bloody new` and `bloody check`, with `--json` for agents
-- Tests of the whole app in memory, database included, with no socket
+Some mistakes compile. `bloody check` type-checks, runs your tests, then looks for four of them: a handler that is not served, a `POST` that is unsafe to repeat, a handler that ignores its user, and a renamed field that the document cannot see.
 
-Not here yet: limits by client address and an MCP server.
+```text
+notes.blood:24: repeatable_post: a repeated `post_notes` does its work twice; take
+`_once: bloody.Once`, or write `// repeats: <why that is fine>` above it
+```
+
+**Coding agents** can use `bloody check --json`. Each finding has a file, a line and a message that says what to write. New projects come with an `AGENTS.md` that explains how to add an endpoint.
+
+## What is included
+
+| Package | Holds |
+|---|---|
+| `bloody` | routes, access, input checks, errors, pages, CORS, OpenAPI 3.1 at `/openapi.json`, Swagger UI at `/docs`, and a server that stops cleanly |
+| `bloody.auth` *(optional)* | accounts and sessions in your database, Argon2id passwords, a limit on password guesses |
+| `bloody.once` *(optional)* | idempotency keys: the key, your SQL and the answer share one transaction |
+
+Tests call the whole app in memory, database included, with no socket. See [`orders_tests.blood`](examples/shop/orders_tests.blood).
+
+## Make it yours
+
+The core knows nothing about its add-ons. They use the same openings that you can use.
+
+**Your own sessions.** Leave out `bloody.auth` and provide a layer. Verify a JWT here, or ask another service:
+
+```rust
+layer OwnSessions: bloody.Sessions {
+    fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } {
+        if token == "letmein" { .Some(7) } else { .None }
+    }
+}
+```
+
+**Roles and ownership.** Write a function that returns a type only it can make, such as `Admin`. Code that takes an `Admin` cannot run without the check. See [`stock.blood`](examples/shop/stock.blood).
+
+**Anything else over HTTP.** Wrap the app in a layer to add plain routes or change every answer. See [`extend_tests.blood`](examples/shop/extend_tests.blood).
+
+## Why it is small
+
+Blood already ships HTTP, SQL and JSON, and Bloody builds on them. It adds only what most APIs need and an ordinary function cannot do. If a Blood release covers something here, ours goes.
+
+## Status and limits
+
+Bloody works with Blood 0.0.19, and its API may still change. Know these limits before you start:
+
+- There are no limits by client address, because Blood does not give handlers that address. Put a proxy in front for this and for TLS.
+- Someone who knows an email can lock its owner out of signing in for up to 15 minutes, by using up the password guesses.
+- Length rules are checked but do not show in the OpenAPI document. Bounds on numbers do.
+- `bloody.Once` covers your database only. It cannot take back an email or a payment.
+- `/docs` loads Swagger UI from a CDN.
+- Speed has not been measured.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it maps the code and is just as useful to people. Before you open a pull request, run this in the clone:
+
+```sh
+blood build bloody.cli.main -o .blood/bloody
+.blood/bloody check
+python3 tools/embed_starter.py --check
+```
 
 ## License
 
