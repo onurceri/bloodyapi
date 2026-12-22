@@ -33,27 +33,27 @@ pub enum OrderError {
 }
 
 pub service Orders {
-    fn place(user: u64, order: NewOrder) -> Order fails { OrderError }
-    fn find(user: u64, id: u64) -> Order fails { OrderError }
-    fn list(user: u64, page: Page) -> Vec<Order>
+    fn place(user: u64, order: NewOrder) -> Order fails { OrderError, sql.Error }
+    fn find(user: u64, id: u64) -> Order fails { OrderError, sql.Error }
+    fn list(user: u64, page: Page) -> Vec<Order> fails { sql.Error }
 }
 
 /// Place an order
 @derive(bloody.Route)
-pub fn post_orders(user: bloody.CurrentUser, input: NewOrder) -> Order needs { Orders } fails { OrderError } {
+pub fn post_orders(user: bloody.CurrentUser, input: NewOrder) -> Order needs { Orders } fails { OrderError, sql.Error } {
     Orders.place(user.id(), input)?
 }
 
 /// Read one of your orders
 @derive(bloody.Route)
-pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orders } fails { OrderError } {
+pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orders } fails { OrderError, sql.Error } {
     Orders.find(user.id(), id)?
 }
 
 /// List your orders
 @derive(bloody.Route)
-pub fn get_orders(user: bloody.CurrentUser, page: Page) -> Vec<Order> needs { Orders } {
-    Orders.list(user.id(), page)
+pub fn get_orders(user: bloody.CurrentUser, page: Page) -> Vec<Order> needs { Orders } fails { sql.Error } {
+    Orders.list(user.id(), page)?
 }
 
 /// Tell whether the service is up
@@ -62,11 +62,3 @@ pub fn get_health(_access: bloody.Public) -> str {
     "ok"
 }
 
-pub layer Shop: bloody.Api needs { Orders, bloody.Sessions } {
-    fn routes(mut call: bloody.Call) {
-        Route_for_post_orders(mut call)
-        Route_for_get_orders_by_id(mut call)
-        Route_for_get_orders(mut call)
-        Route_for_get_health(mut call)
-    }
-}

@@ -1,70 +1,220 @@
+/// The whole app in memory: real SQL, a clock the test moves, and no socket.
 namespace shop
 
-fn ask(method: http.Method, target: str, token: str = "", body: str = "") -> http.Response {
+fn ask(method: http.Method, target: str, token: str = "", body: str = "") -> http.Response needs { http.App } {
     let headers: str = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
-    provide { DemoOrders, DemoSessions } {
-        provide { Shop } {
-            provide { bloody.App("Shop", "0.1.0") } { http.call(method, target, headers, body) }
-        }
-    }
+    http.call(method, target, headers, body)
 }
 
 fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
 
-test "an order is created for a signed-in user" {
-    let r = ask(.Post, "/orders", "demo", "{\"item\":\"tea\",\"quantity\":2}")
-    assert r.status == 201
-    assert text(r) == "{\"id\":1,\"item\":\"tea\",\"quantity\":2}"
+/// Creates an account and returns its session token.
+fn sign_up(email: str) -> str needs { http.App } {
+    let r = ask(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}")
+    token_in(text(r))
 }
 
-test "no session is refused before the body is read" {
-    let r = ask(.Post, "/orders", "", "not json")
-    assert r.status == 401
-    assert text(r).contains("\"code\":\"unauthenticated\"")
+fn token_in(body: str) -> str {
+    let parts = body.split("\"token\":\"")
+    if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
 }
 
-test "a body that breaks its type's rule is refused by name" {
-    let r = ask(.Post, "/orders", "demo", "{\"item\":\"tea\",\"quantity\":500}")
-    assert r.status == 422
-    assert text(r).contains("\"code\":\"bad_input\",\"detail\":\"quantity: expected Quantity (1 <= self && self <= 100)\"")
+test "an order is stored for the user who placed it" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let ada = sign_up("ada@example.com")
+                    let r = ask(.Post, "/orders", ada, "{\"item\":\"tea\",\"quantity\":2}")
+                    assert r.status == 201
+                    assert text(r) == "{\"id\":1,\"item\":\"tea\",\"quantity\":2}"
+                    assert text(ask(.Get, "/orders/1", ada)) == text(r)
+                    assert text(ask(.Get, "/orders?size=20&after=0", ada)) == "[${text(r)}]"
+                    assert text(ask(.Get, "/orders?size=20&after=1", ada)) == "[]"
+                }
+            }
+        }
+    }
 }
 
-test "a query that breaks its type's rule is refused by name" {
-    assert ask(.Get, "/orders?size=20&after=0", "demo").status == 200
-    let r = ask(.Get, "/orders?size=500&after=0", "demo")
-    assert r.status == 422
-    assert text(r).contains("size: expected PageSize (1 <= self && self <= 50), found 500")
+test "another user's order is not found or listed" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let ada = sign_up("ada@example.com")
+                    let bob = sign_up("bob@example.com")
+                    assert ask(.Post, "/orders", ada, "{\"item\":\"tea\",\"quantity\":2}").status == 201
+                    assert ask(.Get, "/orders/1", bob).status == 404
+                    assert text(ask(.Get, "/orders?size=20&after=0", bob)) == "[]"
+                }
+            }
+        }
+    }
 }
 
-test "a declared error answers its own status and code" {
-    let r = ask(.Post, "/orders", "demo", "{\"item\":\"sold-out\",\"quantity\":1}")
-    assert r.status == 409
-    assert text(r).contains("\"code\":\"out_of_stock\",\"detail\":\"The item has no stock left.\"")
+test "stock never goes below zero" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let ada = sign_up("ada@example.com")
+                    assert ask(.Post, "/orders", ada, "{\"item\":\"coffee\",\"quantity\":1}").status == 201
+                    let r = ask(.Post, "/orders", ada, "{\"item\":\"coffee\",\"quantity\":1}")
+                    assert r.status == 409
+                    assert text(r).contains("\"code\":\"out_of_stock\",\"detail\":\"The item has no stock left.\"")
+                }
+            }
+        }
+    }
 }
 
-test "another user's order is not found" {
-    assert ask(.Get, "/orders/1", "demo").status == 200
-    assert ask(.Get, "/orders/1", "other").status == 404
-    assert ask(.Get, "/orders/one", "demo").status == 422
+test "a wrong password and an unknown email get the same answer" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let _ = sign_up("ada@example.com")
+                    let wrong = ask(.Post, "/sessions", "", "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}")
+                    let unknown = ask(.Post, "/sessions", "", "{\"email\":\"eve@example.com\",\"password\":\"correct horse\"}")
+                    assert wrong.status == 401
+                    assert text(wrong) == text(unknown)
+                    let right = ask(.Post, "/sessions", "", "{\"email\":\"ADA@example.com\",\"password\":\"correct horse\"}")
+                    assert right.status == 201
+                    assert ask(.Get, "/orders?size=1&after=0", token_in(text(right))).status == 200
+                }
+            }
+        }
+    }
 }
 
-test "a public route needs no session, and other paths and methods are refused" {
-    assert ask(.Get, "/health").status == 200
-    assert ask(.Get, "/nothing").status == 404
-    assert ask(.Delete, "/orders", "demo").status == 405
+test "an email holds one account" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let _ = sign_up("ada@example.com")
+                    let again = ask(.Post, "/users", "", "{\"email\":\"Ada@Example.com\",\"password\":\"another password\"}")
+                    assert again.status == 409
+                    assert ask(.Post, "/users", "", "{\"email\":\"nobody\",\"password\":\"correct horse\"}").status == 422
+                    let short = ask(.Post, "/users", "", "{\"email\":\"bob@example.com\",\"password\":\"short\"}")
+                    assert short.status == 422
+                    assert !text(short).contains("short")
+                }
+            }
+        }
+    }
+}
+
+test "a session ends by signing out and by age" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let first = sign_up("ada@example.com")
+                    assert ask(.Delete, "/sessions", first).status == 204
+                    assert ask(.Get, "/orders?size=1&after=0", first).status == 401
+                    let second = sign_up("bob@example.com")
+                    std.sys.Clock.TestControl.advance(std.time.Duration { ns: 29 * 86400 * 1_000_000_000 })
+                    assert ask(.Get, "/orders?size=1&after=0", second).status == 200
+                    std.sys.Clock.TestControl.advance(std.time.Duration { ns: 2 * 86400 * 1_000_000_000 })
+                    assert ask(.Get, "/orders?size=1&after=0", second).status == 401
+                }
+            }
+        }
+    }
+}
+
+test "the database keeps no password and no token" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let token = sign_up("ada@example.com")
+                    assert token.len() == 64
+                    assert sql"SELECT count(*) FROM sessions WHERE token_hash = $token".scalar<i64>()? == 0
+                    assert sql"SELECT count(*) FROM sessions".scalar<i64>()? == 1
+                    assert sql"SELECT count(*) FROM users WHERE password_hash LIKE '%correct%'".scalar<i64>()? == 0
+                }
+            }
+        }
+    }
+}
+
+test "access is checked before the body, and bad input is named" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let none = ask(.Post, "/orders", "", "not json")
+                    assert none.status == 401
+                    assert text(none).contains("\"code\":\"unauthenticated\"")
+                    let ada = sign_up("ada@example.com")
+                    let body = ask(.Post, "/orders", ada, "{\"item\":\"tea\",\"quantity\":500}")
+                    assert body.status == 422
+                    assert text(body).contains("\"code\":\"bad_input\",\"detail\":\"quantity: expected Quantity (1 <= self && self <= 100)\"")
+                    let query = ask(.Get, "/orders?size=500&after=0", ada)
+                    assert query.status == 422
+                    assert text(query).contains("size: expected PageSize (1 <= self && self <= 50), found 500")
+                    assert ask(.Get, "/orders/one", ada).status == 422
+                }
+            }
+        }
+    }
+}
+
+test "a database failure is logged and not explained to the caller" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let ada = sign_up("ada@example.com")
+                    sql.exec_script("DROP TABLE orders")?
+                    let r = ask(.Get, "/orders?size=1&after=0", ada)
+                    assert r.status == 500
+                    assert text(r).contains("\"code\":\"internal\"")
+                    assert !text(r).contains("orders")
+                    let log = std.bytes.to_str(std.sys.Stdio.CaptureControl.stderr_bytes().view_of()) ?? ""
+                    assert log.contains("bloody: /orders: ")
+                }
+            }
+        }
+    }
+}
+
+test "public routes, unknown paths and wrong methods" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    assert ask(.Get, "/health").status == 200
+                    assert ask(.Get, "/nothing").status == 404
+                    assert ask(.Put, "/orders").status == 405
+                }
+            }
+        }
+    }
 }
 
 test "the OpenAPI document comes from the signatures" {
-    let doc = text(ask(.Get, "/openapi.json"))
-    let is_json: bool = try {
-        let _ = std.json.decode_value_bytes(std.bytes.of_str(doc), 32)?
-        true
-    } catch {
-        std.json.Bad { .. } => false,
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } {
+                    let doc = text(ask(.Get, "/openapi.json"))
+                    let is_json: bool = try {
+                        let _ = std.json.decode_value_bytes(std.bytes.of_str(doc), 32)?
+                        true
+                    } catch {
+                        std.json.Bad { .. } => false,
+                    }
+                    assert is_json
+                    assert doc.contains("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100")
+                    assert doc.contains("\"x-needs\":[\"shop.Orders\"]")
+                    assert doc.contains("\"409\":{\"description\":\"`out_of_stock`: The item has no stock left.\"")
+                    assert ask(.Get, "/docs").status == 200
+                }
+            }
+        }
     }
-    assert is_json
-    assert doc.contains("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100")
-    assert doc.contains("\"x-needs\":[\"shop.Orders\"]")
-    assert doc.contains("\"409\":{\"description\":\"`out_of_stock`: The item has no stock left.\"")
-    assert ask(.Get, "/docs").status == 200
 }

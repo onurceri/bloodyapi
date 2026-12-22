@@ -1,15 +1,38 @@
 namespace shop
 
-pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
-    std.sys.Stdio.eprintln("shop: http://127.0.0.1:8080/docs")
-    provide { DemoOrders, DemoSessions } {
-        provide { Shop } {
-            provide { bloody.App("Shop", "0.1.0") } {
-                try { http.serve(8080)?; 0 } catch {
-                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("shop: port 8080 is not free"); 1 },
-                    conflict => { std.sys.Stdio.eprintln("shop: ${std.text.show(conflict)}"); 1 },
+pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        bloody.auth.routes(mut call)
+        Route_for_post_orders(mut call)
+        Route_for_get_orders(mut call)
+        Route_for_get_orders_by_id(mut call)
+        Route_for_get_health(mut call)
+    }
+}
+
+/// Serves the shop on port 8080 and keeps its data in `shop.db`.
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio } {
+    try {
+        provide { sql.sqlite.Open("shop.db", .{}) } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { SqlOrders, bloody.auth.SqlSessions } {
+                provide { Shop } {
+                    provide { bloody.App("Shop", "0.1.0") } { serve() }
                 }
             }
         }
+    } catch {
+        err => { std.sys.Stdio.eprintln("shop: ${std.text.show(err)}"); 1 },
+    }
+}
+
+priv fn serve() -> u8 needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("shop: http://127.0.0.1:8080/docs")
+    try {
+        http.serve(8080)?
+        0
+    } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("shop: port 8080 is not free"); 1 },
+        conflict => { std.sys.Stdio.eprintln("shop: ${std.text.show(conflict)}"); 1 },
     }
 }

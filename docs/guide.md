@@ -23,19 +23,31 @@ Every handler takes exactly one of these:
 - `user: bloody.CurrentUser` requires a session. `user.id()` is the signed-in user.
 - `_access: bloody.Public` lets anyone call it.
 
-Your app says where sessions live by providing `bloody.Sessions`:
-
-```rust
-pub layer DemoSessions: bloody.Sessions {
-    fn user_of(token: str) -> Option<u64> { ... }
-}
-```
-
-The token comes from `Authorization: Bearer <token>` or a cookie named `session`. Only Bloody
-can build a `CurrentUser`, so a handler cannot be handed a made-up one.
+The token comes from `Authorization: Bearer <token>`. Only Bloody can build a `CurrentUser`, so
+a handler cannot be handed a made-up one.
 
 `CurrentUser` proves who is calling, not what they own. Pass `user.id()` to your service and
 look records up by owner.
+
+## Add accounts
+
+`bloody.auth` stores accounts and sessions in your SQL database. It takes three steps:
+
+1. Put `bloody.auth.migration(1)` in your migrations.
+2. Call `bloody.auth.routes(mut call)` in your routes.
+3. Provide `bloody.auth.SqlSessions`.
+
+| Route | Does |
+|---|---|
+| `POST /users` | creates an account and signs in |
+| `POST /sessions` | signs in |
+| `DELETE /sessions` | signs out of every session |
+
+Passwords are hashed with Argon2id, and only a hash of each token is stored. Sessions last 30
+days. Nothing limits sign-in attempts yet, so put a limit in front of it. `POST /users` tells
+the caller when an email is taken.
+
+To keep sessions elsewhere, provide your own `bloody.Sessions` instead.
 
 ## Take input
 
@@ -70,13 +82,17 @@ A handler that fails with it answers:
 `code` comes from the variant's name, so renaming a variant changes your API. A handler has at
 most one error enum. Values inside a variant are never sent to the caller.
 
+A handler may also fail with `sql.Error` or `bloody.Unavailable`. Both mean the server failed:
+the caller reads a plain `500`, and the reason goes to standard error.
+
 ## Assemble and serve
 
 List each route once. The same list drives routing and the document.
 
 ```rust
-pub layer Shop: bloody.Api needs { Orders, bloody.Sessions } {
+pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
     fn routes(mut call: bloody.Call) {
+        bloody.auth.routes(mut call)
         Route_for_post_orders(mut call)
         Route_for_get_orders(mut call)
     }
@@ -88,5 +104,5 @@ A route missing from this list is not served, and nothing warns you yet.
 
 ## Test
 
-Provide test layers and call the app in memory. See
+Provide an in-memory database and a test clock, then call the app with `http.call`. See
 [`orders_tests.blood`](../examples/shop/orders_tests.blood).

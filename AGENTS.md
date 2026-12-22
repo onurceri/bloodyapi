@@ -11,7 +11,7 @@ For agents that build an API with Bloody or change Bloody itself. Rules are in
 4. Add `Route_for_<name>(mut call)` to the app's `routes`. Forgetting this is silent.
 5. Test success, no session, bad input, and another user's record.
 
-Look records up by `user.id()` and answer `404` for someone else's, so ids do not leak.
+Put the owner in every query (`WHERE id = $id AND user_id = $user`) and answer `404` for someone else's, so ids do not leak.
 
 ## Check your work
 
@@ -20,7 +20,7 @@ blood check && blood test && blood lint
 ```
 
 Refusals say what to write. Do not weaken a type or a test to get past one.
-Lint also reports advice about the `http` and `tls` packages; only fix `bloody` and `shop`.
+Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth` and `shop`.
 
 ## Change Bloody
 
@@ -31,6 +31,7 @@ Lint also reports advice about the `http` and `tls` packages; only fix `bloody` 
 | `bloody/query.blood`, `bloody/error.blood` | the other two derives |
 | `bloody/schema.blood`, `bloody/openapi.blood` | JSON Schema, the document, `/docs` |
 | `bloody/app.blood` | the `http.App` that serves it |
+| `auth/auth.blood` | accounts and sessions |
 
 Use what Blood ships before writing your own. If a Blood release covers something here, delete
 ours.

@@ -1,3 +1,4 @@
 .blood/
 .DS_Store
 *.o
+shop.db*
