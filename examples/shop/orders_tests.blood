@@ -99,7 +99,7 @@ test "an email holds one account" {
                     assert ask(.Post, "/users", "", "{\"email\":\"nobody\",\"password\":\"correct horse\"}").status == 422
                     let short = ask(.Post, "/users", "", "{\"email\":\"bob@example.com\",\"password\":\"short\"}")
                     assert short.status == 422
-                    assert !text(short).contains("short")
+                    assert text(short).contains("\"detail\":\"password: expected Password\"")
                 }
             }
         }
@@ -212,6 +212,7 @@ test "the OpenAPI document comes from the signatures" {
                     assert doc.contains("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100")
                     assert doc.contains("\"x-needs\":[\"shop.Orders\"]")
                     assert doc.contains("\"409\":{\"description\":\"`out_of_stock`: The item has no stock left.\"")
+                    assert doc.contains("\"password\":{\"type\":\"string\"}")
                     assert ask(.Get, "/docs").status == 200
                 }
             }

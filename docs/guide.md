@@ -62,6 +62,9 @@ Put rules in types, and they hold everywhere the type is used:
 pub type PageSize = u64 where 1 <= self && self <= 50
 ```
 
+Bounds on numbers show in the document. Rules on length, such as `8 <= self.len()`, are checked
+but do not show: Blood 0.0.19 does not pass their text on. The `422` then names the type only.
+
 ## Declare errors
 
 ```rust

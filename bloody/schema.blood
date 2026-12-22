@@ -57,7 +57,8 @@ priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fai
 }
 
 /// The base type's schema with every bound the rule states. A part of the rule that JSON
-/// Schema cannot say stays readable in `x-rule`.
+/// Schema cannot say stays readable in `x-rule`, unless Blood gives the rule no text, as
+/// with `self.len()`.
 priv fn refined_schema(s: std.meta.Schema, r: std.meta.Refined, depth: u64) -> str fails { std.meta.Refused } {
     let base = field_schema(s, r.base, .None, depth + 1)?
     let kind: str = if base.contains("\"integer\"") { "integer" } else if base.contains("\"number\"") { "number" } else if base.contains("\"string\"") { "string" } else { return base }
@@ -87,7 +88,8 @@ priv fn refined_schema(s: std.meta.Schema, r: std.meta.Refined, depth: u64) -> s
         out.push(",\"${key}\":${bound}")
     }
     if !has_min && base.contains("\"minimum\":0") { out.push(",\"minimum\":0") }
-    out.push(",\"x-rule\":${json_str(r.rule)}}")
+    if r.rule != "" { out.push(",\"x-rule\":${json_str(r.rule)}") }
+    out.push("}")
     out
 }
 

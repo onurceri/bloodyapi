@@ -13,7 +13,9 @@ pub type Password = str where 8 <= self.len() && self.len() <= 256
 
 @derive(std.Json)
 pub struct Credentials {
+    /// 3 to 254 bytes.
     pub email: Email,
+    /// 8 to 256 bytes.
     pub password: Password,
 }
 
