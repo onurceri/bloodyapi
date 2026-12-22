@@ -21,6 +21,14 @@ pub struct Credentials {
     pub password: Password,
 }
 
+/// What a caller signs in with. It has no rules of its own: whatever cannot belong to an
+/// account is simply wrong.
+@derive(std.Json)
+pub struct SignIn {
+    pub email: str,
+    pub password: str,
+}
+
 /// A new session. The token is shown once; the database keeps only its hash.
 @derive(std.Json)
 pub struct Session {
@@ -81,11 +89,12 @@ pub fn post_users(_access: bloody.Public, input: Credentials) -> Session
 
 /// Sign in
 @derive(bloody.Route)
-pub fn post_sessions(_access: bloody.Public, input: Credentials) -> Session
+pub fn post_sessions(_access: bloody.Public, input: SignIn) -> Session
     needs { sql.Db, std.sys.Clock, std.sys.Random }
     fails { AuthError, bloody.Unavailable, sql.Error }
 {
-    let email = clean_email(input.email)?
+    if input.email.len() > 254 || input.password.len() > 256 { fail AuthError.WrongCredentials }
+    let email = try { clean_email(input.email)? } catch { _ => fail AuthError.WrongCredentials }
     count_attempt(email)?
     let found = sql"SELECT id, salt, password_hash FROM users WHERE email = $email".query_opt<Account>()?
     // An unknown email costs the same work, so timing does not tell which emails exist.

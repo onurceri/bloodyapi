@@ -184,6 +184,7 @@ Bloody works with Blood 0.0.19, and its API may still change. Know these limits 
 - Someone who knows an email can lock its owner out of signing in for up to 15 minutes, by using up the password guesses.
 - Length rules are checked but do not show in the OpenAPI document. Bounds on numbers do.
 - `bloody.Once` covers your database only. It cannot take back an email or a payment.
+- Requests that Blood's server refuses before routing, such as malformed HTTP or a body over its size limit, get plain text without a `code`.
 - `/docs` loads Swagger UI from a CDN.
 - Speed has not been measured.
 

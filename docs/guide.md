@@ -50,7 +50,9 @@ After 10 failed sign-ins for one email, further tries answer `429` until 15 minu
 first. Someone who knows an email can use this to keep its owner out for that time. Blood does
 not give handlers the client's address, so limit by address in your proxy.
 
-To keep sessions elsewhere, provide your own `bloody.Sessions` instead.
+To replace one route, list the others by name instead of calling `routes`, for example
+`bloody.auth.Route_for_post_users(mut call)`. To keep sessions elsewhere, provide your own
+`bloody.Sessions`.
 
 ## Take input
 
@@ -181,6 +183,8 @@ A route missing from this list is not served; `bloody check` finds it.
 | `PORT` | the port | `8080` |
 | `HOST` | `0.0.0.0` to accept other machines | `127.0.0.1` |
 | `DATABASE` | the SQLite file; read in your `main` | `app.db` |
+
+`main` sets `PRAGMA synchronous = FULL`, so an answered write survives a power cut. Keep that line.
 
 `SIGTERM` and Ctrl-C let requests under way finish, then exit with `0`. Put a proxy such as Caddy
 in front for TLS and for limits by client address.

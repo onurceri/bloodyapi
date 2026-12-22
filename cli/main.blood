@@ -1,7 +1,7 @@
 /// `bloody new` and `bloody check`.
 namespace bloody.cli
 
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.4.1"
 
 @derive(cli.Command)
 priv enum Tool {

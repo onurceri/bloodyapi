@@ -364,6 +364,7 @@ test "only an admin sets stock" {
                 assert sql"SELECT quantity FROM stock WHERE item = 'tea'".scalar<i64>()? == 5
                 assert text(ask(.Put, "/stock/milk", ada, "{\"quantity\":5}")).contains("no_such_item")
                 let document = text(ask(.Get, "/openapi.json"))
+                assert document.contains("\"summary\":\"List your orders\",\"description\":\"The oldest comes first.")
                 assert document.contains("not_admin") && document.contains("no_such_item")
             }
         }
@@ -416,6 +417,22 @@ test "only the listed web origins may call the app" {
                     assert refused.header("Access-Control-Allow-Origin") == .Some("https://a.example")
                     let other = http.call(.Get, "/orders", "Origin: https://evil.example\r\n", "")
                     assert other.header("Access-Control-Allow-Origin") is .None
+                }
+            }
+        }
+    }
+}
+
+test "a sign-in that cannot match any account is wrong, not malformed" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { Shop } {
+            provide { bloody.App("Shop", "0.1.0") } {
+                let _ = sign_up("ada@example.com")
+                let long = "x".repeat(300)
+                for body in ["{\"email\":\"ada@example.com\",\"password\":\"short\"}", "{\"email\":\"nobody\",\"password\":\"correct horse\"}", "{\"email\":\"ada@example.com\",\"password\":\"${long}\"}"] {
+                    let r = ask(.Post, "/sessions", "", body)
+                    assert r.status == 401
+                    assert text(r).contains("wrong_credentials")
                 }
             }
         }
