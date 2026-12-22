@@ -4,8 +4,9 @@ namespace shop
 pub fn migrations() -> Vec<sql.Migration> {
     [
         bloody.auth.migration(1),
+        bloody.once.migration(2),
         sql.Migration {
-            version: 2,
+            version: 3,
             name: "orders",
             up: "CREATE TABLE stock(item TEXT PRIMARY KEY, quantity INTEGER NOT NULL CHECK(quantity >= 0));
 INSERT INTO stock(item, quantity) VALUES('tea', 1000), ('coffee', 1);
@@ -41,11 +42,10 @@ pub layer SqlOrders: Orders needs { sql.Db } {
         }
         row.order()?
     }
-    fn list(user: u64, page: Page) -> Vec<Order> fails { sql.Error } {
-        let size: u64 = page.size
-        let rows = sql"SELECT id, item, quantity FROM orders WHERE user_id = $user AND id > ${page.after} ORDER BY id LIMIT $size".query_as<OrderRow>()?
-        let out: Vec<Order> = []
-        for row in rows { out.push(row.order()?) }
-        out
+    fn list(user: u64, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error } {
+        let rows = sql"SELECT id, item, quantity FROM orders WHERE user_id = $user AND id > ${page.after} ORDER BY id LIMIT ${page.limit()}".query_as<OrderRow>()?
+        let orders: Vec<Order> = []
+        for row in rows { orders.push(row.order()?) }
+        bloody.Items.of(move orders, page, |o| o.id)
     }
 }

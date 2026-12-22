@@ -12,7 +12,7 @@ pub type Quantity = u32 where 1 <= self && self <= 100
 
 /// Place an order
 @derive(bloody.Route)
-pub fn post_orders(user: bloody.CurrentUser, input: NewOrder) -> Order
+pub fn post_orders(user: bloody.CurrentUser, _once: bloody.Once, input: NewOrder) -> Order
     needs { Orders } fails { OrderError, sql.Error }
 {
     Orders.place(user.id(), input)?
@@ -23,6 +23,7 @@ pub fn post_orders(user: bloody.CurrentUser, input: NewOrder) -> Order
 |---|---|
 | `post_orders` | `POST /orders`, answering `201` |
 | `user: bloody.CurrentUser` | `401` without a session, before the body is read |
+| `_once: bloody.Once` | a repeated request answers again without a second order |
 | `Quantity` | `422` that names the field and its rule; `minimum` and `maximum` in the document |
 | `needs { Orders }` | what the endpoint touches, in the document and replaceable in tests |
 | `fails { OrderError }` | each error's status and code, in the answer and the document |
@@ -52,7 +53,8 @@ curl -X POST http://127.0.0.1:8080/users \
   -d '{"email":"ada@example.com","password":"correct horse"}'
 
 curl -X POST http://127.0.0.1:8080/orders \
-  -H 'Authorization: Bearer <token>' -d '{"item":"tea","quantity":2}'
+  -H 'Authorization: Bearer <token>' -H 'Idempotency-Key: my-first-order' \
+  -d '{"item":"tea","quantity":2}'
 ```
 
 The example keeps its data in `shop.db`.
@@ -66,11 +68,11 @@ with tests. Coding agents should start with [AGENTS.md](AGENTS.md).
 - Required access on every handler
 - One error format: problem details with a stable `code`
 - OpenAPI 3.1 at `/openapi.json` and Swagger UI at `/docs` (loaded from a CDN)
-- Accounts and sessions in your database with `bloody.auth`
+- Accounts and sessions in your database with `bloody.auth`, with a limit on password guesses
+- Idempotency keys with `bloody.once`, and lists in pages
 - Tests of the whole app in memory, database included, with no socket
 
-Not here yet: limits on sign-in attempts, built-in pagination, idempotency keys, the `bloody`
-command and an MCP server.
+Not here yet: limits by client address, the `bloody` command and an MCP server.
 
 ## License
 

@@ -1,7 +1,6 @@
 namespace shop
 
 pub type Quantity = u32 where 1 <= self && self <= 100
-pub type PageSize = u64 where 1 <= self && self <= 50
 
 @derive(std.Json, Eq, Show)
 pub struct NewOrder {
@@ -14,12 +13,6 @@ pub struct Order {
     pub id: u64,
     pub item: str,
     pub quantity: Quantity,
-}
-
-@derive(Copy, bloody.Query)
-pub struct Page {
-    pub size: PageSize,
-    pub after: u64,
 }
 
 @derive(Copy, bloody.Error)
@@ -35,12 +28,12 @@ pub enum OrderError {
 pub service Orders {
     fn place(user: u64, order: NewOrder) -> Order fails { OrderError, sql.Error }
     fn find(user: u64, id: u64) -> Order fails { OrderError, sql.Error }
-    fn list(user: u64, page: Page) -> Vec<Order> fails { sql.Error }
+    fn list(user: u64, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error }
 }
 
 /// Place an order
 @derive(bloody.Route)
-pub fn post_orders(user: bloody.CurrentUser, input: NewOrder) -> Order needs { Orders } fails { OrderError, sql.Error } {
+pub fn post_orders(user: bloody.CurrentUser, _once: bloody.Once, input: NewOrder) -> Order needs { Orders } fails { OrderError, sql.Error } {
     Orders.place(user.id(), input)?
 }
 
@@ -52,7 +45,7 @@ pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orde
 
 /// List your orders
 @derive(bloody.Route)
-pub fn get_orders(user: bloody.CurrentUser, page: Page) -> Vec<Order> needs { Orders } fails { sql.Error } {
+pub fn get_orders(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Order> needs { Orders } fails { sql.Error } {
     Orders.list(user.id(), page)?
 }
 

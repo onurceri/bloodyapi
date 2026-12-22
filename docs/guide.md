@@ -44,8 +44,11 @@ look records up by owner.
 | `DELETE /sessions` | signs out of every session |
 
 Passwords are hashed with Argon2id, and only a hash of each token is stored. Sessions last 30
-days. Nothing limits sign-in attempts yet, so put a limit in front of it. `POST /users` tells
-the caller when an email is taken.
+days. `POST /users` tells the caller when an email is taken.
+
+After 10 failed sign-ins for one email, further tries answer `429` until 15 minutes after the
+first. Someone who knows an email can use this to keep its owner out for that time. Blood does
+not give handlers the client's address, so limit by address in your proxy.
 
 To keep sessions elsewhere, provide your own `bloody.Sessions` instead.
 
@@ -53,7 +56,7 @@ To keep sessions elsewhere, provide your own `bloody.Sessions` instead.
 
 - **Path:** a parameter with the same name as the `{value}`: `str`, `u64` or a refined `u64`.
 - **Query:** on `GET` and `DELETE`, a struct with `@derive(bloody.Query)`. Its fields are `str`,
-  `u64` or a refined `u64`, and all are required.
+  `u64` or a refined `u64`. A field with a default, such as `= 20`, may be left out.
 - **Body:** on `POST`, `PUT` and `PATCH`, a struct with `@derive(std.Json)`.
 
 Put rules in types, and they hold everywhere the type is used:
@@ -64,6 +67,40 @@ pub type PageSize = u64 where 1 <= self && self <= 50
 
 Bounds on numbers show in the document. Rules on length, such as `8 <= self.len()`, are checked
 but do not show: Blood 0.0.19 does not pass their text on. The `422` then names the type only.
+
+## Answer lists in pages
+
+```rust
+pub fn get_orders(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Order>
+```
+
+`bloody.Page` reads `?size=20&after=0`, with a size of at most 100. In SQL, ask for
+`WHERE id > ${page.after} ORDER BY id LIMIT ${page.limit()}` and return
+`bloody.Items.of(move rows, page, |row| row.id)`. The answer is `{"items": [...], "next": 20}`;
+send `next` as the following `after` until it is `null`.
+
+## Make a request safe to repeat
+
+Clients repeat requests after a timeout, and agents do it often. Take `_once: bloody.Once` when
+doing the work twice would hurt:
+
+```rust
+pub fn post_orders(user: bloody.CurrentUser, _once: bloody.Once, input: NewOrder) -> Order
+```
+
+The caller must then send an `Idempotency-Key` header, new for each thing they mean to do.
+
+| Repeat with the same key | Answer |
+|---|---|
+| same request, finished | the first answer, with `Idempotency-Replayed: true` |
+| same request, still running | `409 request_in_progress` |
+| different request | `422 key_reused` |
+
+A `4xx` answer frees the key. Any other answer is kept for a day, a `500` too, because the work
+may have happened. If the server stops in the middle, the key answers `409` until that day ends.
+
+`bloody.once` stores this in SQL: add `bloody.once.migration(2)` to your migrations and provide
+`bloody.once.SqlReplies`.
 
 ## Declare errors
 
@@ -93,7 +130,9 @@ the caller reads a plain `500`, and the reason goes to standard error.
 List each route once. The same list drives routing and the document.
 
 ```rust
-pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
+pub layer Shop: bloody.Api needs {
+    Orders, bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random
+} {
     fn routes(mut call: bloody.Call) {
         bloody.auth.routes(mut call)
         Route_for_post_orders(mut call)

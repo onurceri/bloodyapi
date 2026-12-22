@@ -1,6 +1,6 @@
 namespace shop
 
-pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
+pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random } {
     fn routes(mut call: bloody.Call) {
         bloody.auth.routes(mut call)
         Route_for_post_orders(mut call)
@@ -15,7 +15,7 @@ pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Ra
     try {
         provide { sql.sqlite.Open("shop.db", .{}) } {
             let _ = sql.migrate(migrations().view_of())?
-            provide { SqlOrders, bloody.auth.SqlSessions } {
+            provide { SqlOrders, bloody.auth.SqlSessions, bloody.once.SqlReplies } {
                 provide { Shop } {
                     provide { bloody.App("Shop", "0.1.0") } { serve() }
                 }

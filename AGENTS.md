@@ -7,7 +7,8 @@ For agents that build an API with Bloody or change Bloody itself. Rules are in
 
 1. Write the input and output structs. Put limits in refined types, not in the handler.
 2. Add each failure to the feature's error enum with its `@bloody.Error(status: ...)`.
-3. Write the handler with `@derive(bloody.Route)`. State its access.
+3. Write the handler with `@derive(bloody.Route)`. State its access. Take `_once: bloody.Once`
+   when a repeat would charge, send or create twice. Return lists as `bloody.Items`.
 4. Add `Route_for_<name>(mut call)` to the app's `routes`. Forgetting this is silent.
 5. Test success, no session, bad input, and another user's record.
 
@@ -20,7 +21,7 @@ blood check && blood test && blood lint
 ```
 
 Refusals say what to write. Do not weaken a type or a test to get past one.
-Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth` and `shop`.
+Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once` and `shop`.
 
 ## Change Bloody
 
@@ -31,6 +32,8 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `bloody/query.blood`, `bloody/error.blood` | the other two derives |
 | `bloody/schema.blood`, `bloody/openapi.blood` | JSON Schema, the document, `/docs` |
 | `bloody/app.blood` | the `http.App` that serves it |
+| `bloody/once.blood`, `once/once.blood` | idempotency keys, and their SQL storage |
+| `bloody/page.blood` | pages |
 | `auth/auth.blood` | accounts and sessions |
 
 Use what Blood ships before writing your own. If a Blood release covers something here, delete
