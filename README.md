@@ -100,7 +100,7 @@ require a session, or `_access: bloody.Public` to let anyone call it
 **2.** Build the `bloody` command. `~/.local/bin` must be on your `PATH`:
 
 ```sh
-git clone https://github.com/onurceri/bloodyapi && cd bloodyapi
+git clone --branch v0.4.2 https://github.com/onurceri/bloodyapi && cd bloodyapi
 blood pkg lock
 blood build bloody.cli.main -o ~/.local/bin/bloody
 ```
@@ -180,13 +180,15 @@ Blood already ships HTTP, SQL and JSON, and Bloody builds on them. It adds only 
 
 Bloody works with Blood 0.0.19, and its API may still change. Know these limits before you start:
 
+- A handler that divides by zero or overflows a number stops the whole server, because Blood ends the process. Give inputs bounds, and run the server under something that restarts it.
+- Requests are handled one at a time. Each sign-in spends about 10 ms on hashing the password, so a flood of them slows everyone down.
+- `bloody.auth` has no password change or reset yet.
 - There are no limits by client address, because Blood does not give handlers that address. Put a proxy in front for this and for TLS.
 - Someone who knows an email can lock its owner out of signing in for up to 15 minutes, by using up the password guesses.
 - Length rules are checked but do not show in the OpenAPI document. Bounds on numbers do.
 - `bloody.Once` covers your database only. It cannot take back an email or a payment.
 - Requests that Blood's server refuses before routing, such as malformed HTTP or a body over its size limit, get plain text without a `code`.
 - `/docs` loads Swagger UI from a CDN.
-- Speed has not been measured.
 
 ## Contributing
 
@@ -198,6 +200,8 @@ blood build bloody.cli.main -o .blood/bloody
 python3 tools/embed_starter.py --check
 ```
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The icon was generated with Nano Banana 3.

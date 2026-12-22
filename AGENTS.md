@@ -27,7 +27,7 @@ blood lint
 In this repository, build the command first: `blood build bloody.cli.main -o .blood/bloody`.
 
 Refusals say what to write. Do not weaken a type or a test to get past one.
-Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once` and `shop`.
+Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once`, `bloody.cli`, `shop` and `starter`.
 
 ## Change Bloody
 
