@@ -2,6 +2,8 @@
 namespace bloody.auth
 
 priv const SESSION_DAYS: i64 = 30
+priv const MAX_ATTEMPTS: i64 = 10
+priv const ATTEMPT_WINDOW: i64 = 900
 
 /// Argon2id at OWASP's minimum: 19 MiB, two passes, one lane.
 priv const MEM_KIB: u32 = 19456
@@ -39,6 +41,9 @@ pub enum AuthError {
     /// The email or the password is wrong.
     @bloody.Error(status: 401)
     WrongCredentials,
+    /// Too many attempts for this email. Wait 15 minutes.
+    @bloody.Error(status: 429)
+    TooManyAttempts,
 }
 
 /// Creates the tables. Put it in the app's migrations under a version of the app's choosing.
@@ -48,7 +53,8 @@ pub fn migration(version: i64) -> sql.Migration {
         name: "bloody_auth",
         up: "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
 CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at BIGINT NOT NULL);
-CREATE INDEX sessions_by_user ON sessions(user_id)",
+CREATE INDEX sessions_by_user ON sessions(user_id);
+CREATE TABLE sign_in_attempts(email TEXT PRIMARY KEY, attempts INTEGER NOT NULL, started_at BIGINT NOT NULL)",
     }
 }
 
@@ -80,11 +86,13 @@ pub fn post_sessions(_access: bloody.Public, input: Credentials) -> Session
     fails { AuthError, bloody.Unavailable, sql.Error }
 {
     let email = clean_email(input.email)?
+    count_attempt(email)?
     let found = sql"SELECT id, salt, password_hash FROM users WHERE email = $email".query_opt<Account>()?
     // An unknown email costs the same work, so timing does not tell which emails exist.
     let account = found ?? Account { id: 0, salt: "00000000000000000000000000000000", password_hash: "" }
     let hash = hash_password(input.password, account.salt)?
     if !same(hash, account.password_hash) { fail AuthError.WrongCredentials }
+    let _ = sql"DELETE FROM sign_in_attempts WHERE email = $email".exec()?
     open_session(account.id)?
 }
 
@@ -121,6 +129,22 @@ priv fn open_session(user: u64) -> Session needs { sql.Db, std.sys.Clock, std.sy
     let _ = sql"DELETE FROM sessions WHERE user_id = $user AND expires_at <= $now".exec()?
     let _ = sql"INSERT INTO sessions(token_hash, user_id, expires_at) VALUES($hash, $user, $expires_at)".exec()?
     Session { token, user, expires_at }
+}
+
+/// Counts an attempt before the password is checked, so parallel guesses cannot slip past.
+/// Unknown emails count too, and so do not stand out.
+priv fn count_attempt(email: str) needs { sql.Db, std.sys.Clock } fails { AuthError, sql.Error } {
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let expired = now - ATTEMPT_WINDOW
+    let attempts = sql.tx_write(|mut tx: sql.Tx| -> i64 {
+        let _ = tx.exec(sql"DELETE FROM sign_in_attempts WHERE started_at <= $expired")?
+        let known = tx.exec(sql"UPDATE sign_in_attempts SET attempts = attempts + 1 WHERE email = $email")?
+        if known == 0 {
+            let _ = tx.exec(sql"INSERT INTO sign_in_attempts(email, attempts, started_at) VALUES($email, 1, $now)")?
+        }
+        tx.scalar<i64>(sql"SELECT attempts FROM sign_in_attempts WHERE email = $email")?
+    })?
+    if attempts > MAX_ATTEMPTS { fail AuthError.TooManyAttempts }
 }
 
 priv fn clean_email(email: str) -> str fails { AuthError } {
