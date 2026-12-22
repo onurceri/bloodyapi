@@ -20,7 +20,7 @@ pub struct Public {}
 @deriver(derive_route, uses: [
     Call, http.Answered, http.Response,
     listing, list, turn, answer, current_user, anyone, body_of, query_of, path_text, path_number, path_refined,
-    created, ok, no_content, error_table, error_at, failed, unavailable,
+    created, ok, no_content, error_table, error_at, failed, unavailable, begin_once, answer_once, Once,
 ])
 pub trait Route {
     fn route(mut call: Call)
@@ -69,6 +69,8 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let args: Vec<std.meta.CallArg> = []
     let guard = std.meta.unit(mut b)
     let guard_ty = sig.return_type
+    let once = false
+    let once_ty = sig.return_type
     for p in sig.params {
         let ty_path = named_path(s, p.ty)
         if ty_path == "bloody.CurrentUser" || ty_path == "bloody.Public" {
@@ -84,6 +86,13 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
                 guard = quote { $current_user(mut $call)? }
             }
             args.push(std.meta.read_arg(std.meta.local(mut b, "bloody_access")))
+            continue
+        }
+        if ty_path == "bloody.Once" {
+            once = true
+            once_ty = p.ty
+            params.push("{\"name\":\"Idempotency-Key\",\"in\":\"header\",\"required\":true,\"schema\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":255}}")
+            args.push(std.meta.read_arg(std.meta.local(mut b, "bloody_once")))
             continue
         }
         let key = std.meta.str_lit(mut b, p.name)
@@ -107,7 +116,8 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         } else {
             for f in fields {
                 let schema = field_schema(s, f.ty, f.refined, 0u64)?
-                params.push("{\"name\":${json_str(f.name)},\"in\":\"query\",\"required\":true,\"schema\":${schema}}")
+                let needed: str = if f.default is std.meta.Default.Required { "true" } else { "false" }
+                params.push("{\"name\":${json_str(f.name)},\"in\":\"query\",\"required\":${needed},\"schema\":${schema}}")
             }
             let query_of = std.meta.declared_use(s, "bloody.query_of")?
             args.push(std.meta.read_arg(quote { $query_of::<$(ty)>($call)? }))
@@ -116,6 +126,10 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     if access == "" {
         fail refuse(sig.name, "`${sig.name}` does not state who may call it. Add `user: bloody.CurrentUser` to require a session, or `_access: bloody.Public` to let anyone call it")
     }
+    if once && access != "user" {
+        fail refuse(sig.name, "`${sig.name}` takes `bloody.Once` but no `bloody.CurrentUser`; keys belong to a user")
+    }
+    if once && !has_body && method != "DELETE" { fail refuse(sig.name, "`${sig.name}` only reads, so it needs no `bloody.Once`") }
     if in_path != path.split("{").len() - 1 {
         fail refuse(sig.name, "`${path}` names a value that `${sig.name}` does not take; add a parameter with the same name")
     }
@@ -143,6 +157,11 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         let send = std.meta.declared_use(s, if status == 201 { "bloody.created" } else { "bloody.ok" })?
         quote { let bloody_reply: $(ret) = $run; $send::<$(ret)>(bloody_reply) }
     }
+    if once {
+        let begin = std.meta.declared_use(s, "bloody.begin_once")?
+        let who = std.meta.local(mut b, "bloody_access")
+        success = std.meta.seq(mut b, [std.meta.Step.Let { name: "bloody_once", ty: once_ty, value: quote { $begin(mut $call, $who)? } }], success)
+    }
     success = std.meta.seq(mut b, [std.meta.Step.Let { name: "bloody_access", ty: guard_ty, value: guard }], success)
     let answered = std.meta.declared_use(s, "http.Answered")?
     let arms: Vec<std.meta.MatchArm> = []
@@ -159,6 +178,10 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         common.push("401\tunauthenticated\tno valid session\n")
     }
     if in_path > 0 || sig.params.len() > 1 { common.push("422\tbad_input\tan input breaks its rule\n") }
+    if once {
+        common.push("409\trequest_in_progress\tthe first request with this key has not finished\n")
+        common.push("422\tkey_reused\tthis key was used for a different request\n")
+    }
     if access == "user" || store is .Some(_) || down is .Some(_) { common.push("500\tinternal\tthe server could not answer\n") }
     let errors = std.meta.str_lit(mut b, common)
     if declared is .Some(d) {
@@ -194,7 +217,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
 
     let response_ty = std.meta.named_ty(mut b, std.meta.declared_use(s, "http.Response")?)
-    let answer = std.meta.declared_use(s, "bloody.answer")?
+    let answer = std.meta.declared_use(s, if once { "bloody.answer_once" } else { "bloody.answer" })?
     let out = std.meta.local(mut b, "bloody_out")
     let send_reply = std.meta.seq(
         mut b,

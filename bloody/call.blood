@@ -28,11 +28,14 @@ pub struct Call {
     priv reply: Option<http.Response>,
     /// Why the server failed, for the log.
     priv fault: str,
+    /// The idempotency key this request claimed, empty when it claimed none.
+    priv once_key: str,
+    priv once_user: u64,
 }
 
 /// The app's endpoints, in the order it lists them.
 pub fn endpoints() -> Vec<Endpoint> needs { Api } {
-    let call = Call { request: .None, wanted: 0, at: 0, endpoints: [], reply: .None, fault: "" }
+    let call = Call { request: .None, wanted: 0, at: 0, endpoints: [], reply: .None, fault: "", once_key: "", once_user: 0 }
     Api.routes(mut call)
     let Call { endpoints, .. } = move call
     endpoints
@@ -45,7 +48,7 @@ priv fn run(mut req: http.Request) -> (http.Response, str) needs { Api } {
         param_count: req.param_count, route_id: req.route_id, match_status: req.match_status,
         rx: std.mem.replace(mut req.rx, move std.bytes.Bytes.with_capacity(0)),
     }
-    let call = Call { request: .Some(move owned), wanted: req.route_id, at: 0, endpoints: [], reply: .None, fault: "" }
+    let call = Call { request: .Some(move owned), wanted: req.route_id, at: 0, endpoints: [], reply: .None, fault: "", once_key: "", once_user: 0 }
     Api.routes(mut call)
     let Call { request, reply, fault, .. } = move call
     if move request is .Some(r) { req.rx = http.Request.into_rx(move r) }

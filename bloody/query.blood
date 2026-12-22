@@ -10,7 +10,7 @@ pub struct BadInput {
     pub found: str,
 }
 
-@deriver(derive_query, uses: [query_text, query_number, bad_number, BadInput])
+@deriver(derive_query, uses: [query_text, query_number, bad_number, BadInput, query_has])
 pub trait Query {
     fn from_query(query: str) -> Self fails { BadInput }
 }
@@ -21,6 +21,13 @@ pub fn query_text(query: str, name: str) -> str fails { BadInput } {
     } catch {
         std.NotFound {} => fail BadInput { field: name.clone(), expected: "a value", found: "nothing" },
         std.Malformed { .. } => fail BadInput { field: name.clone(), expected: "percent-encoded UTF-8", found: "malformed text" },
+    }
+}
+
+pub fn query_has(query: str, name: str) -> bool {
+    try { let _ = std.url.query_param(query, name)?; true } catch {
+        std.NotFound {} => false,
+        std.Malformed { .. } => true,
     }
 }
 
@@ -54,6 +61,7 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
     let read_text = s.uses[0]
     let read_number = s.uses[1]
+    let has = s.uses[4]
     let bad = s.uses[2]
     let b = std.meta.builder(s)
     let query = std.meta.param(mut b, 0u32)
@@ -78,7 +86,18 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         } else {
             fail refuse(f.name, "`bloody.Query` reads `str` and `u64` fields so far")
         }
-        inits.push(std.meta.FieldInit { name: f.name.clone(), value })
+        let filled: std.meta.Expr = match f.default {
+            .Required => value,
+            .Computed => fail refuse(f.name, "`${f.name}` needs a literal default, such as `= 20`"),
+            .Literal { value: default } => {
+                let plain = std.meta.push_expr(mut b, std.meta.ExprNode.Lit { lit: default.clone() })
+                let absent = if f.refined is .Some(_) && std.meta.ty_node(s, f.ty) is std.meta.TyNode.Named { def, .. } {
+                    std.meta.refined_value(mut b, def, plain)
+                } else { plain }
+                quote { if $has($query, $key) { $value } else { $absent } }
+            },
+        }
+        inits.push(std.meta.FieldInit { name: f.name.clone(), value: filled })
     }
     let made = std.meta.quote_record(mut b, s.target, inits)
     std.meta.emit_one(b, "from_query", std.meta.OverflowMode.Default, made)

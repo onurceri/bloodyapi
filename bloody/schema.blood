@@ -16,6 +16,10 @@ priv fn field_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.me
         let schema = field_schema(s, inner, .None, depth + 1)?
         return "{\"type\":\"array\",\"items\":${schema}}"
     }
+    if std.meta.instance_item(s, ty, "bloody.Items") is .Some(inner) {
+        let schema = field_schema(s, inner, .None, depth + 1)?
+        return "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":${schema}},\"next\":{\"anyOf\":[{\"type\":\"integer\",\"minimum\":0},{\"type\":\"null\"}]}},\"required\":[\"items\",\"next\"]}"
+    }
     match std.meta.ty_node(s, ty) {
         std.meta.TyNode.Unit => "{\"type\":\"null\"}",
         std.meta.TyNode.Bool => "{\"type\":\"boolean\"}",

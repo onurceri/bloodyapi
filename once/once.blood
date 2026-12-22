@@ -1,0 +1,54 @@
+/// Answers by idempotency key, in SQL.
+namespace bloody.once
+
+priv const KEEP_SECONDS: i64 = 86400
+
+/// Creates the table. Put it in the app's migrations under a version of the app's choosing.
+pub fn migration(version: i64) -> sql.Migration {
+    sql.Migration {
+        version,
+        name: "bloody_once",
+        up: "CREATE TABLE replies(user_id INTEGER NOT NULL, idempotency_key TEXT NOT NULL, request TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(user_id, idempotency_key));
+CREATE INDEX replies_by_age ON replies(created_at)",
+    }
+}
+
+@derive(sql.Row)
+priv struct Kept { request: str, status: u16, body: str }
+
+/// Keeps each answer for a day. `status` is 0 while the first request runs.
+pub layer SqlReplies: bloody.Replies needs { sql.Db, std.sys.Clock } {
+    fn claim(user: u64, key: str, request: str) -> bloody.Claim fails { bloody.Unavailable } {
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        let oldest = now - KEEP_SECONDS
+        let kept: Option<Kept> = try {
+            sql.tx_write(|mut tx: sql.Tx| -> Option<Kept> {
+                let _ = tx.exec(sql"DELETE FROM replies WHERE created_at <= $oldest")?
+                let found = tx.query_opt<Kept>(sql"SELECT request, status, body FROM replies WHERE user_id = $user AND idempotency_key = $key")?
+                if found is .None {
+                    let _ = tx.exec(sql"INSERT INTO replies(user_id, idempotency_key, request, status, body, created_at) VALUES($user, $key, $request, 0, '', $now)")?
+                }
+                found
+            })?
+        } catch {
+            err => fail bloody.Unavailable { reason: std.text.show(err) },
+        }
+        let .Some(first) = kept else { return .New }
+        if first.request != request { return .Mismatch }
+        if first.status == 0 { .Running } else { .Done { status: first.status, body: first.body.clone() } }
+    }
+    fn keep(user: u64, key: str, status: u16, body: str) fails { bloody.Unavailable } {
+        try {
+            let _ = sql"UPDATE replies SET status = $status, body = $body WHERE user_id = $user AND idempotency_key = $key".exec()?
+        } catch {
+            err => fail bloody.Unavailable { reason: std.text.show(err) },
+        }
+    }
+    fn release(user: u64, key: str) fails { bloody.Unavailable } {
+        try {
+            let _ = sql"DELETE FROM replies WHERE user_id = $user AND idempotency_key = $key".exec()?
+        } catch {
+            err => fail bloody.Unavailable { reason: std.text.show(err) },
+        }
+    }
+}

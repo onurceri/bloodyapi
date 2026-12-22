@@ -1,0 +1,72 @@
+/// Requests that are safe to repeat. A handler that takes [[Once]] runs one time per
+/// `Idempotency-Key`; a repeat reads the first answer again.
+namespace bloody
+
+/// States that a repeated request must not repeat the work.
+@derive(Copy)
+pub struct Once { priv claimed: bool }
+
+pub enum Claim {
+    /// No one has used the key: do the work.
+    New,
+    /// The work is done. This was the answer.
+    Done { status: u16, body: str },
+    /// The first request has not finished.
+    Running,
+    /// The key belongs to a different request.
+    Mismatch,
+}
+
+/// Keeps answers by user and key. `request` names the method, path, query and a
+/// hash of the body.
+pub service Replies {
+    fn claim(user: u64, key: str, request: str) -> Claim fails { Unavailable }
+    fn keep(user: u64, key: str, status: u16, body: str) fails { Unavailable }
+    fn release(user: u64, key: str) fails { Unavailable }
+}
+
+pub fn begin_once(mut call: Call, user: CurrentUser) -> Once needs { Replies } fails { http.Answered } {
+    let .Some(req) = call.request else { fail http.Answered { answer: http.Response.status(500) } }
+    let key: str = (req.header("Idempotency-Key") ?? "").trim()
+    if key.len() == 0 || key.len() > 255 {
+        fail http.Answered { answer: problem(422, "bad_input", "Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make") }
+    }
+    let body: [u8; 32] = std.hash.blake3(req.body_bytes())
+    let target: str = std.bytes.to_str(req.path()) ?? ""
+    let query: str = std.bytes.to_str(req.query()) ?? ""
+    let request = "${std.text.show(req.method())} ${target}?${query} ${std.enc.hex_str(body)}"
+    let claim: Claim = try { Replies.claim(user.id, key, request)? } catch {
+        Unavailable { reason } => fail http.Answered { answer: unavailable(mut call, reason) },
+    }
+    match claim {
+        .New => {
+            call.once_user = user.id
+            call.once_key = key
+            Once { claimed: true }
+        },
+        .Done { status, body } => {
+            let kind: str = if status < 400 { "application/json" } else { http.PROBLEM_MEDIA_TYPE }
+            let again = http.Response.text(status, move body.clone()).with_content_type(kind)
+            fail http.Answered { answer: again.with_header("Idempotency-Replayed", "true") }
+        },
+        .Running => fail http.Answered { answer: problem(409, "request_in_progress", "the first request with this key has not finished") },
+        .Mismatch => fail http.Answered { answer: problem(422, "key_reused", "this key was used for a different request") },
+    }
+}
+
+/// Answers, and settles the key. A refusal (`4xx`) did no work, so it frees the key; any other
+/// answer is kept, because the work may have happened.
+pub fn answer_once(mut call: Call, move reply: http.Response) needs { Replies } {
+    if call.once_key != "" {
+        try {
+            if reply.status >= 400 && reply.status < 500 {
+                Replies.release(call.once_user, call.once_key)?
+            } else {
+                Replies.keep(call.once_user, call.once_key, reply.status, std.bytes.to_str(reply.body.as_bytes()) ?? "")?
+            }
+        } catch {
+            Unavailable { reason } => { call.fault = "the answer for an idempotency key was not kept: ${reason}" },
+        }
+    }
+    answer(mut call, move reply)
+}
