@@ -1,0 +1,156 @@
+/// Sign up, sign in and sign out, and the sessions behind `bloody.CurrentUser`.
+namespace bloody.auth
+
+priv const SESSION_DAYS: i64 = 30
+
+/// Argon2id at OWASP's minimum: 19 MiB, two passes, one lane.
+priv const MEM_KIB: u32 = 19456
+priv const PASSES: u32 = 2
+priv const LANES: u32 = 1
+
+pub type Email = str where 3 <= self.len() && self.len() <= 254
+pub type Password = str where 8 <= self.len() && self.len() <= 256
+
+@derive(std.Json)
+pub struct Credentials {
+    pub email: Email,
+    pub password: Password,
+}
+
+/// A new session. The token is shown once; the database keeps only its hash.
+@derive(std.Json)
+pub struct Session {
+    pub token: str,
+    pub user: u64,
+    /// Seconds since 1970.
+    pub expires_at: i64,
+}
+
+@derive(Copy, bloody.Error)
+pub enum AuthError {
+    /// The email needs a name and a domain, such as ada@example.com.
+    @bloody.Error(status: 422)
+    InvalidEmail,
+    /// An account with this email exists.
+    @bloody.Error(status: 409)
+    EmailTaken,
+    /// The email or the password is wrong.
+    @bloody.Error(status: 401)
+    WrongCredentials,
+}
+
+/// Creates the tables. Put it in the app's migrations under a version of the app's choosing.
+pub fn migration(version: i64) -> sql.Migration {
+    sql.Migration {
+        version,
+        name: "bloody_auth",
+        up: "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
+CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at BIGINT NOT NULL);
+CREATE INDEX sessions_by_user ON sessions(user_id)",
+    }
+}
+
+/// Adds the endpoints below to an app's routes.
+pub fn routes(mut call: bloody.Call) needs { bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
+    Route_for_post_users(mut call)
+    Route_for_post_sessions(mut call)
+    Route_for_delete_sessions(mut call)
+}
+
+/// Create an account and sign in
+@derive(bloody.Route)
+pub fn post_users(_access: bloody.Public, input: Credentials) -> Session
+    needs { sql.Db, std.sys.Clock, std.sys.Random }
+    fails { AuthError, bloody.Unavailable, sql.Error }
+{
+    let email = clean_email(input.email)?
+    let salt = std.enc.hex_str(random(16)?.view_of())
+    let hash = hash_password(input.password, salt)?
+    let made = sql"INSERT INTO users(email, salt, password_hash) VALUES($email, $salt, $hash) ON CONFLICT(email) DO NOTHING RETURNING id".returning_opt<Id>()?
+    let .Some(row) = made else { fail AuthError.EmailTaken }
+    open_session(row.id)?
+}
+
+/// Sign in
+@derive(bloody.Route)
+pub fn post_sessions(_access: bloody.Public, input: Credentials) -> Session
+    needs { sql.Db, std.sys.Clock, std.sys.Random }
+    fails { AuthError, bloody.Unavailable, sql.Error }
+{
+    let email = clean_email(input.email)?
+    let found = sql"SELECT id, salt, password_hash FROM users WHERE email = $email".query_opt<Account>()?
+    // An unknown email costs the same work, so timing does not tell which emails exist.
+    let account = found ?? Account { id: 0, salt: "00000000000000000000000000000000", password_hash: "" }
+    let hash = hash_password(input.password, account.salt)?
+    if !same(hash, account.password_hash) { fail AuthError.WrongCredentials }
+    open_session(account.id)?
+}
+
+/// Sign out of every session
+@derive(bloody.Route)
+pub fn delete_sessions(user: bloody.CurrentUser) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM sessions WHERE user_id = ${user.id()}".exec()?
+}
+
+/// Looks sessions up in the app's database.
+pub layer SqlSessions: bloody.Sessions needs { sql.Db, std.sys.Clock } {
+    fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } {
+        let hash = token_hash(token)
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        try {
+            sql"SELECT user_id FROM sessions WHERE token_hash = $hash AND expires_at > $now".scalar_opt<u64>()?
+        } catch {
+            err => fail bloody.Unavailable { reason: std.text.show(err) },
+        }
+    }
+}
+
+@derive(Copy, sql.Row)
+priv struct Id { id: u64 }
+
+@derive(sql.Row)
+priv struct Account { id: u64, salt: str, password_hash: str }
+
+priv fn open_session(user: u64) -> Session needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bloody.Unavailable, sql.Error } {
+    let token = std.enc.hex_str(random(32)?.view_of())
+    let hash = token_hash(token)
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let expires_at = now + SESSION_DAYS * 86400
+    let _ = sql"DELETE FROM sessions WHERE user_id = $user AND expires_at <= $now".exec()?
+    let _ = sql"INSERT INTO sessions(token_hash, user_id, expires_at) VALUES($hash, $user, $expires_at)".exec()?
+    Session { token, user, expires_at }
+}
+
+priv fn clean_email(email: str) -> str fails { AuthError } {
+    let clean = std.text.lower(email.trim())
+    let parts = clean.split("@")
+    if parts.len() != 2 || parts[0] == "" || parts[1] == "" { fail AuthError.InvalidEmail }
+    clean
+}
+
+priv fn random(n: u64) -> Vec<u8> needs { std.sys.Random } fails { bloody.Unavailable } {
+    try { std.sys.Random.bytes(n)? } catch {
+        _ => fail bloody.Unavailable { reason: "the system gave no random bytes" },
+    }
+}
+
+priv fn hash_password(password: str, salt: str) -> str fails { bloody.Unavailable } {
+    let secret: [u8] = password
+    let salted: [u8] = salt
+    let tag: Vec<u8> = try { std.crypto.argon2id(secret, salted, MEM_KIB, PASSES, LANES, 32)? } catch {
+        err => fail bloody.Unavailable { reason: std.text.show(err) },
+    }
+    std.enc.hex_str(tag.view_of())
+}
+
+priv fn token_hash(token: str) -> str {
+    let raw: [u8] = token
+    let digest: [u8; 32] = std.hash.blake3(raw)
+    std.enc.hex_str(digest)
+}
+
+priv fn same(a: str, b: str) -> bool {
+    let left: [u8] = a
+    let right: [u8] = b
+    std.crypto.ct_eq(left, right)
+}
