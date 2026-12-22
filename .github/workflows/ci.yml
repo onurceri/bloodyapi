@@ -7,9 +7,13 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Blood
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
@@ -25,6 +29,7 @@ jobs:
         run: |
           git clone -q . "$RUNNER_TEMP/source"
           version=$("$RUNNER_TEMP/bloody" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          grep -q -- "--branch v$version " README.md
           git -C "$RUNNER_TEMP/source" tag -f "v$version"
           cd "$RUNNER_TEMP"
           ./bloody new journal --from "file://$RUNNER_TEMP/source"
