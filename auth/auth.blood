@@ -159,6 +159,9 @@ priv fn count_attempt(email: str) needs { sql.Db, std.sys.Clock } fails { AuthEr
 priv fn clean_email(email: str) -> str fails { AuthError } {
     let clean = std.text.lower(email.trim())
     let parts = clean.split("@")
+    for i in 0..clean.len() {
+        if clean.byte(i) <= ' ' || clean.byte(i) == 127 { fail AuthError.InvalidEmail }
+    }
     if parts.len() != 2 || parts[0] == "" || parts[1] == "" { fail AuthError.InvalidEmail }
     clean
 }
