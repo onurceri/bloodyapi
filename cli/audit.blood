@@ -40,13 +40,17 @@ priv fn sources(root: str) -> Vec<Source> needs { std.sys.Fs } fails { std.sys.I
 priv fn audit(files: Vec<Source>) -> Vec<Finding> {
     let handlers: Vec<Handler> = []
     let code: str = ""
+    let out: Vec<Finding> = []
     for f in files {
         find_handlers(f, mut handlers)
-        for line in f.lines {
+        for i in 0..f.lines.len() {
+            let line = f.lines[i].clone()
+            if line.trim().starts_with("@std.Json(") && line.contains("rename") {
+                out.push(Finding { rule: "renamed_field", file: f.file.clone(), line: i + 1, message: "`/openapi.json` cannot see this new name and shows the old one; name the field as callers should read it" })
+            }
             if !line.trim().starts_with("//") { code.push(line); code.push("\n") }
         }
     }
-    let out: Vec<Finding> = []
     for h in handlers {
         if !code.contains("Route_for_${h.name}(") {
             out.push(h.finding("unlisted_route", "`${h.name}` is not served; add `Route_for_${h.name}(mut call)` to the app's routes"))

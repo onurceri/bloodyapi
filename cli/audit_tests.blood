@@ -35,3 +35,8 @@ test "a handler that ignores its user is found unless it says so" {
     assert rules("${SERVED}${handler.replace("user:", "_user:")}") == ""
     assert rules("${SERVED}${handler.replace("all()", "of(user.id())")}") == ""
 }
+
+test "a renamed field is found, because the document cannot show it" {
+    assert rules("struct A {\n    @std.Json(rename: \"userId\")\n    user_id: u64,\n}\n") == "renamed_field"
+    assert rules("struct A {\n    @std.Json(omit_empty)\n    note: str,\n}\n") == ""
+}
