@@ -15,6 +15,17 @@ jobs:
           curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version 0.0.19
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: python3 tools/embed_starter.py --check
       - run: blood pkg lock
-      - run: blood check
-      - run: blood test
+      - run: blood build bloody.cli.main -o "$RUNNER_TEMP/bloody"
+      - run: $RUNNER_TEMP/bloody check
+      - name: Start a project from this commit and check it
+        env:
+          BLOOD_PKG_ALLOW_LOCAL: 1
+        run: |
+          git clone -q . "$RUNNER_TEMP/source"
+          version=$("$RUNNER_TEMP/bloody" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          git -C "$RUNNER_TEMP/source" tag -f "v$version"
+          cd "$RUNNER_TEMP"
+          ./bloody new journal --from "file://$RUNNER_TEMP/source"
+          cd journal && ../bloody check

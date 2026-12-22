@@ -142,9 +142,23 @@ pub layer Shop: bloody.Api needs {
 ```
 
 Then provide it and call `http.serve`, as [`main.blood`](../examples/shop/main.blood) does.
-A route missing from this list is not served, and nothing warns you yet.
+A route missing from this list is not served; `bloody check` finds it.
 
 ## Test
 
 Provide an in-memory database and a test clock, then call the app with `http.call`. See
 [`orders_tests.blood`](../examples/shop/orders_tests.blood).
+
+## Check a project
+
+`bloody check` runs `blood check`, then `blood test`, and reads your source for three problems:
+
+| Rule | Means | To settle it |
+|---|---|---|
+| `unlisted_route` | a handler is in no `routes` list | add `Route_for_<name>(mut call)` |
+| `repeatable_post` | a signed-in `POST` does its work again when repeated | take `bloody.Once`, or write `// repeats: <why that is fine>` above the handler |
+| `unused_user` | a handler requires a user but never reads `user.id()` | put the owner in the query, or name the parameter `_user` |
+
+It exits `0` when all is well and `1` when not. `--json` prints one object with `ok`, `steps` and
+`findings`. These rules read text, not types: they catch slips and do not prove that a query is
+right. A test with a second user does.

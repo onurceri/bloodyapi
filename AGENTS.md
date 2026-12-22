@@ -9,7 +9,7 @@ For agents that build an API with Bloody or change Bloody itself. Rules are in
 2. Add each failure to the feature's error enum with its `@bloody.Error(status: ...)`.
 3. Write the handler with `@derive(bloody.Route)`. State its access. Take `_once: bloody.Once`
    when a repeat would charge, send or create twice. Return lists as `bloody.Items`.
-4. Add `Route_for_<name>(mut call)` to the app's `routes`. Forgetting this is silent.
+4. Add `Route_for_<name>(mut call)` to the app's `routes`.
 5. Test success, no session, bad input, and another user's record.
 
 Put the owner in every query (`WHERE id = $id AND user_id = $user`) and answer `404` for someone else's, so ids do not leak.
@@ -17,8 +17,11 @@ Put the owner in every query (`WHERE id = $id AND user_id = $user`) and answer `
 ## Check your work
 
 ```sh
-blood check && blood test && blood lint
+bloody check
+blood lint
 ```
+
+In this repository, build the command first: `blood build bloody.cli.main -o .blood/bloody`.
 
 Refusals say what to write. Do not weaken a type or a test to get past one.
 Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once` and `shop`.
@@ -35,6 +38,8 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `bloody/once.blood`, `once/once.blood` | idempotency keys, and their SQL storage |
 | `bloody/page.blood` | pages |
 | `auth/auth.blood` | accounts and sessions |
+| `cli/` | the `bloody` command |
+| `examples/starter` | what `bloody new` writes; run `python3 tools/embed_starter.py` after a change |
 
 Use what Blood ships before writing your own. If a Blood release covers something here, delete
 ours.

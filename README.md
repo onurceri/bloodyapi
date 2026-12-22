@@ -36,13 +36,36 @@ Leave the access out and the build stops:
 to require a session, or `_access: bloody.Public` to let anyone call it
 ```
 
-## Try the example
+## Start a project
 
-Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), then:
+Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), then build the
+`bloody` command and put it on your `PATH`:
 
 ```sh
 git clone https://github.com/onurceri/bloodyapi && cd bloodyapi
 blood pkg lock
+blood build bloody.cli.main -o ~/.local/bin/bloody
+```
+
+```sh
+bloody new journal && cd journal
+blood run journal.main
+```
+
+You get accounts, a SQLite database, an example feature, tests and an `AGENTS.md`. Open
+<http://127.0.0.1:8080/docs>.
+
+`bloody check` type-checks, runs the tests and finds what a compiler cannot:
+
+```text
+notes.blood:24: repeatable_post: a repeated `post_notes` does its work twice; take `_once: bloody.Once`, or write `// repeats: <why that is fine>` above it
+```
+
+## Try the example
+
+From the same folder:
+
+```sh
 blood run shop.main
 ```
 
@@ -70,9 +93,10 @@ with tests. Coding agents should start with [AGENTS.md](AGENTS.md).
 - OpenAPI 3.1 at `/openapi.json` and Swagger UI at `/docs` (loaded from a CDN)
 - Accounts and sessions in your database with `bloody.auth`, with a limit on password guesses
 - Idempotency keys with `bloody.once`, and lists in pages
+- `bloody new` and `bloody check`, with `--json` for agents
 - Tests of the whole app in memory, database included, with no socket
 
-Not here yet: limits by client address, the `bloody` command and an MCP server.
+Not here yet: limits by client address and an MCP server.
 
 ## License
 
