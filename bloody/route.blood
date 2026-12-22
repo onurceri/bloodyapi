@@ -98,7 +98,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         let key = std.meta.str_lit(mut b, p.name)
         if path.contains("{${p.name}}") {
             let slot = std.meta.uint_lit(mut b, slot_of(path, p.name))
-            let schema = field_schema(s, p.ty, p.refined, 0u64)?
+            let schema = param_schema(s, p.ty, p.refined)?
             params.push("{\"name\":${json_str(p.name)},\"in\":\"path\",\"required\":true,\"schema\":${schema}}")
             in_path += 1
             args.push(std.meta.read_arg(path_value(s, mut b, call, slot, key, p)?))
@@ -115,7 +115,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             args.push(std.meta.read_arg(quote { $body_of::<$(ty)>($call)? }))
         } else {
             for f in fields {
-                let schema = field_schema(s, f.ty, f.refined, 0u64)?
+                let schema = param_schema(s, f.ty, f.refined)?
                 let needed: str = if f.default is std.meta.Default.Required { "true" } else { "false" }
                 params.push("{\"name\":${json_str(f.name)},\"in\":\"query\",\"required\":${needed},\"schema\":${schema}}")
             }
@@ -179,7 +179,6 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
     if in_path > 0 || sig.params.len() > 1 { common.push("422\tbad_input\tan input breaks its rule\n") }
     if once {
-        common.push("409\trequest_in_progress\tthe first request with this key has not finished\n")
         common.push("422\tkey_reused\tthis key was used for a different request\n")
     }
     if access == "user" || store is .Some(_) || down is .Some(_) { common.push("500\tinternal\tthe server could not answer\n") }

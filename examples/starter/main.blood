@@ -1,13 +1,21 @@
 namespace starter
 
 /// Every route the app answers. A handler missing here is not served.
-pub layer Routes: bloody.Api needs { bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random } {
-    fn routes(mut call: bloody.Call) {
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
         bloody.auth.routes(mut call)
         Route_for_post_notes(mut call)
         Route_for_get_notes(mut call)
         Route_for_get_notes_by_id(mut call)
         Route_for_delete_notes_by_id(mut call)
+    }
+}
+
+pub layer Routes: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+        // A handler that takes `bloody.Once` runs here, in one transaction with its answer.
+        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
     }
 }
 
@@ -30,10 +38,8 @@ pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Ra
     try {
         provide { sql.sqlite.Open("app.db", .{}) } {
             let _ = sql.migrate(migrations().view_of())?
-            provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-                provide { Routes } {
-                    provide { bloody.App("starter", "0.1.0") } { serve() }
-                }
+            provide { Routes } {
+                provide { bloody.App("starter", "0.1.0") } { serve() }
             }
         }
     } catch {

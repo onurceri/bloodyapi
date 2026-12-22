@@ -1,29 +1,24 @@
 /// Requests that are safe to repeat. A handler that takes [[Once]] runs one time per
-/// `Idempotency-Key`; a repeat reads the first answer again.
+/// `Idempotency-Key`; a repeat reads the first answer again. The key, the work and the answer
+/// are stored in one transaction, which `bloody.once.transact` opens.
 namespace bloody
 
 /// States that a repeated request must not repeat the work.
 @derive(Copy)
 pub struct Once { priv claimed: bool }
 
-pub enum Claim {
-    /// No one has used the key: do the work.
-    New,
-    /// The work is done. This was the answer.
-    Done { status: u16, body: str },
-    /// The first request has not finished.
-    Running,
-    /// The key belongs to a different request.
-    Mismatch,
+/// An answer given before. `request` names the method, path, query and a hash of the body.
+pub struct Kept { pub request: str, pub status: u16, pub body: str }
+
+/// Keeps answers by user and key.
+pub service Replies {
+    fn find(user: u64, key: str) -> Option<Kept> fails { Unavailable }
+    fn keep(user: u64, key: str, reply: Kept) fails { Unavailable }
 }
 
-/// Keeps answers by user and key. `request` names the method, path, query and a
-/// hash of the body.
-pub service Replies {
-    fn claim(user: u64, key: str, request: str) -> Claim fails { Unavailable }
-    fn keep(user: u64, key: str, status: u16, body: str) fails { Unavailable }
-    fn release(user: u64, key: str) fails { Unavailable }
-}
+/// How far a request that needs a transaction has come.
+@derive(Copy, Eq)
+priv enum OnceStage { Unused, Waiting, Open }
 
 pub fn begin_once(mut call: Call, user: CurrentUser) -> Once needs { Replies } fails { http.Answered } {
     let .Some(req) = call.request else { fail http.Answered { answer: http.Response.status(500) } }
@@ -31,42 +26,62 @@ pub fn begin_once(mut call: Call, user: CurrentUser) -> Once needs { Replies } f
     if key.len() == 0 || key.len() > 255 {
         fail http.Answered { answer: problem(422, "bad_input", "Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make") }
     }
+    if call.once_stage != .Open {
+        // Nothing has been done yet: the app visits this route again inside a transaction.
+        call.once_stage = .Waiting
+        fail http.Answered { answer: http.Response.status(500) }
+    }
     let body: [u8; 32] = std.hash.blake3(req.body_bytes())
     let target: str = std.bytes.to_str(req.path()) ?? ""
     let query: str = std.bytes.to_str(req.query()) ?? ""
     let request = "${std.text.show(req.method())} ${target}?${query} ${std.enc.hex_str(body)}"
-    let claim: Claim = try { Replies.claim(user.id, key, request)? } catch {
+    let found: Option<Kept> = try { Replies.find(user.id, key)? } catch {
         Unavailable { reason } => fail http.Answered { answer: unavailable(mut call, reason) },
     }
-    match claim {
-        .New => {
-            call.once_user = user.id
-            call.once_key = key
-            Once { claimed: true }
-        },
-        .Done { status, body } => {
-            let kind: str = if status < 400 { "application/json" } else { http.PROBLEM_MEDIA_TYPE }
-            let again = http.Response.text(status, move body.clone()).with_content_type(kind)
-            fail http.Answered { answer: again.with_header("Idempotency-Replayed", "true") }
-        },
-        .Running => fail http.Answered { answer: problem(409, "request_in_progress", "the first request with this key has not finished") },
-        .Mismatch => fail http.Answered { answer: problem(422, "key_reused", "this key was used for a different request") },
+    if found is .Some(first) {
+        if first.request != request {
+            fail http.Answered { answer: problem(422, "key_reused", "this key was used for a different request") }
+        }
+        let again = http.Response.text(first.status, move first.body.clone()).with_content_type("application/json")
+        fail http.Answered { answer: again.with_header("Idempotency-Replayed", "true") }
+    }
+    call.once_user = user.id
+    call.once_key = key
+    call.once_request = request
+    Once { claimed: true }
+}
+
+/// Answers, and keeps the answer when the work was done. A refusal is not kept: its
+/// transaction is rolled back, so the key is free again.
+pub fn answer_once(mut call: Call, move reply: http.Response) needs { Replies } {
+    if call.once_key == "" || reply.status >= 400 { answer(mut call, move reply); return }
+    let kept = Kept { request: call.once_request.clone(), status: reply.status, body: std.bytes.to_str(reply.body.as_bytes()) ?? "" }
+    try {
+        Replies.keep(call.once_user, call.once_key, kept)?
+        answer(mut call, move reply)
+    } catch {
+        Unavailable { reason } => abandon(mut call, reason),
     }
 }
 
-/// Answers, and settles the key. A refusal (`4xx`) did no work, so it frees the key; any other
-/// answer is kept, because the work may have happened.
-pub fn answer_once(mut call: Call, move reply: http.Response) needs { Replies } {
-    if call.once_key != "" {
-        try {
-            if reply.status >= 400 && reply.status < 500 {
-                Replies.release(call.once_user, call.once_key)?
-            } else {
-                Replies.keep(call.once_user, call.once_key, reply.status, std.bytes.to_str(reply.body.as_bytes()) ?? "")?
-            }
-        } catch {
-            Unavailable { reason } => { call.fault = "the answer for an idempotency key was not kept: ${reason}" },
-        }
-    }
+/// Whether the matched handler takes [[Once]] and still waits for its transaction. The next
+/// four functions are for a package that opens one, as `bloody.once` does.
+pub fn awaits_transaction(call: Call) -> bool { call.once_stage == .Waiting }
+
+/// Starts the second visit, made inside the transaction.
+pub fn enter_transaction(mut call: Call) {
+    call.once_stage = .Open
+    call.at = 0
+    call.reply = .None
+}
+
+/// Whether the answer is a refusal or a failure, whose work must be rolled back.
+pub fn refused(call: Call) -> bool {
+    if call.reply is .Some(r) { r.status >= 400 } else { true }
+}
+
+/// Answers `500` because the transaction failed, and keeps the reason for the log.
+pub fn abandon(mut call: Call, reason: str) {
+    let reply = unavailable(mut call, reason)
     answer(mut call, move reply)
 }

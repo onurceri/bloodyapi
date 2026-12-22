@@ -33,12 +33,14 @@ pub fn query_has(query: str, name: str) -> bool {
 
 pub fn query_number(query: str, name: str) -> u64 fails { BadInput } {
     let text = query_text(query, name)?
-    try {
+    let number: u64 = try {
         std.num.parse_u64(text)?
     } catch {
         std.Malformed { .. } => fail BadInput { field: name.clone(), expected: "a whole number", found: text.clone() },
-        std.Overflow => fail BadInput { field: name.clone(), expected: "a smaller whole number", found: text.clone() },
+        std.Overflow => fail BadInput { field: name.clone(), expected: "a whole number up to ${MAX_ID}", found: text.clone() },
     }
+    if number > MAX_ID { fail BadInput { field: name.clone(), expected: "a whole number up to ${MAX_ID}", found: text.clone() } }
+    number
 }
 
 pub fn bad_number(name: str, expected: str, found: u64) -> BadInput {

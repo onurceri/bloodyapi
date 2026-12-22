@@ -36,6 +36,12 @@ priv fn field_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.me
     }
 }
 
+/// A path or query value. A whole number there stops at [[MAX_ID]].
+priv fn param_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.meta.Refined>) -> str fails { std.meta.Refused } {
+    if refined is .None && std.meta.is_u64(s, ty) { return "{\"type\":\"integer\",\"minimum\":0,\"maximum\":${MAX_ID}}" }
+    field_schema(s, ty, refined, 0u64)?
+}
+
 priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fails { std.meta.Refused } {
     let info = std.meta.def_info(s, def)
     match info.shape {

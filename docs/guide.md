@@ -79,6 +79,9 @@ pub fn get_orders(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<O
 `bloody.Items.of(move rows, page, |row| row.id)`. The answer is `{"items": [...], "next": 20}`;
 send `next` as the following `after` until it is `null`.
 
+Path and query numbers stop at the largest `i64`, which is what databases store. For an id in a
+body, use `bloody.Id` instead of `u64` to get the same limit.
+
 ## Make a request safe to repeat
 
 Clients repeat requests after a timeout, and agents do it often. Take `_once: bloody.Once` when
@@ -93,14 +96,14 @@ The caller must then send an `Idempotency-Key` header, new for each thing they m
 | Repeat with the same key | Answer |
 |---|---|
 | same request, finished | the first answer, with `Idempotency-Replayed: true` |
-| same request, still running | `409 request_in_progress` |
 | different request | `422 key_reused` |
 
-A `4xx` answer frees the key. Any other answer is kept for a day, a `500` too, because the work
-may have happened. If the server stops in the middle, the key answers `409` until that day ends.
+The key, the handler's SQL and the answer are one transaction. A `4xx`, a `500` or a crash undoes
+all of it and frees the key, so the caller can try again. A kept answer lasts a day. This covers
+your database only: an email or a payment sent from the handler cannot be undone.
 
-`bloody.once` stores this in SQL: add `bloody.once.migration(2)` to your migrations and provide
-`bloody.once.SqlReplies`.
+`bloody.once` stores this in SQL: add `bloody.once.migration(2)` to your migrations and call
+`bloody.once.transact`, as shown in [Assemble and serve](#assemble-and-serve).
 
 ## Declare errors
 
@@ -130,16 +133,25 @@ the caller reads a plain `500`, and the reason goes to standard error.
 List each route once. The same list drives routing and the document.
 
 ```rust
-pub layer Shop: bloody.Api needs {
-    Orders, bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random
-} {
-    fn routes(mut call: bloody.Call) {
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    provide { SqlOrders, bloody.auth.SqlSessions, bloody.once.SqlReplies } {
         bloody.auth.routes(mut call)
         Route_for_post_orders(mut call)
         Route_for_get_orders(mut call)
     }
 }
+
+pub layer Shop: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
+    }
+}
 ```
+
+`transact` visits the routes again inside a transaction when the handler takes `bloody.Once`, and
+does nothing for other handlers. Provide every layer that uses SQL inside `all_routes`, or its
+writes stay outside the transaction. Without `transact`, a `bloody.Once` handler answers `500`.
 
 Then provide it and call `http.serve`, as [`main.blood`](../examples/shop/main.blood) does.
 A route missing from this list is not served; `bloody check` finds it.
@@ -151,13 +163,14 @@ Provide an in-memory database and a test clock, then call the app with `http.cal
 
 ## Check a project
 
-`bloody check` runs `blood check`, then `blood test`, and reads your source for three problems:
+`bloody check` runs `blood check`, then `blood test`, and reads your source for four problems:
 
 | Rule | Means | To settle it |
 |---|---|---|
 | `unlisted_route` | a handler is in no `routes` list | add `Route_for_<name>(mut call)` |
 | `repeatable_post` | a signed-in `POST` does its work again when repeated | take `bloody.Once`, or write `// repeats: <why that is fine>` above the handler |
 | `unused_user` | a handler requires a user but never reads `user.id()` | put the owner in the query, or name the parameter `_user` |
+| `renamed_field` | `@std.Json(rename...)` changes a name that `/openapi.json` cannot see | name the field as callers should read it |
 
 It exits `0` when all is well and `1` when not. `--json` prints one object with `ok`, `steps` and
 `findings`. These rules read text, not types: they catch slips and do not prove that a query is

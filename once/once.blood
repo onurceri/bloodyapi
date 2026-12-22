@@ -1,4 +1,4 @@
-/// Answers by idempotency key, in SQL.
+/// One transaction for a [[bloody.Once]] handler: its key, its work and its answer.
 namespace bloody.once
 
 priv const KEEP_SECONDS: i64 = 86400
@@ -13,40 +13,48 @@ CREATE INDEX replies_by_age ON replies(created_at)",
     }
 }
 
-@derive(sql.Row)
-priv struct Kept { request: str, status: u16, body: str }
+/// Undoes a refused request's writes.
+@derive(Copy)
+priv struct Refused {}
 
-/// Keeps each answer for a day. `status` is 0 while the first request runs.
+/// Visits the routes again inside a transaction when the matched handler takes `bloody.Once`,
+/// and does nothing for any other. `visit` must provide `sql.InTx(tx)` around the same routes.
+/// A refusal or a failure rolls everything back and frees the key.
+pub fn transact(mut call: bloody.Call, visit: |u64, mut bloody.Call| -> ()) needs { sql.Db } {
+    if !bloody.awaits_transaction(call) { return }
+    bloody.enter_transaction(mut call)
+    try {
+        sql.tx_write(|mut tx: sql.Tx| -> () {
+            visit(tx.id(), mut call)
+            if bloody.refused(call) { fail Refused {} }
+        })?
+    } catch {
+        // The refusal is already the answer.
+        Refused { .. } => return,
+        err => bloody.abandon(mut call, "rolled back: ${std.text.show(err)}"),
+    }
+}
+
+@derive(sql.Row)
+priv struct Row { request: str, status: u16, body: str }
+
+/// Keeps each answer for a day. It must run on the transaction's `sql.Db`.
 pub layer SqlReplies: bloody.Replies needs { sql.Db, std.sys.Clock } {
-    fn claim(user: u64, key: str, request: str) -> bloody.Claim fails { bloody.Unavailable } {
+    fn find(user: u64, key: str) -> Option<bloody.Kept> fails { bloody.Unavailable } {
+        let oldest = std.sys.Clock.wall().ns / 1_000_000_000 - KEEP_SECONDS
+        try {
+            let row = sql"SELECT request, status, body FROM replies WHERE user_id = $user AND idempotency_key = $key AND created_at > $oldest".query_opt<Row>()?
+            if row is .Some(r) { .Some(bloody.Kept { request: r.request.clone(), status: r.status, body: r.body.clone() }) } else { .None }
+        } catch {
+            err => fail bloody.Unavailable { reason: std.text.show(err) },
+        }
+    }
+    fn keep(user: u64, key: str, reply: bloody.Kept) fails { bloody.Unavailable } {
         let now = std.sys.Clock.wall().ns / 1_000_000_000
         let oldest = now - KEEP_SECONDS
-        let kept: Option<Kept> = try {
-            sql.tx_write(|mut tx: sql.Tx| -> Option<Kept> {
-                let _ = tx.exec(sql"DELETE FROM replies WHERE created_at <= $oldest")?
-                let found = tx.query_opt<Kept>(sql"SELECT request, status, body FROM replies WHERE user_id = $user AND idempotency_key = $key")?
-                if found is .None {
-                    let _ = tx.exec(sql"INSERT INTO replies(user_id, idempotency_key, request, status, body, created_at) VALUES($user, $key, $request, 0, '', $now)")?
-                }
-                found
-            })?
-        } catch {
-            err => fail bloody.Unavailable { reason: std.text.show(err) },
-        }
-        let .Some(first) = kept else { return .New }
-        if first.request != request { return .Mismatch }
-        if first.status == 0 { .Running } else { .Done { status: first.status, body: first.body.clone() } }
-    }
-    fn keep(user: u64, key: str, status: u16, body: str) fails { bloody.Unavailable } {
         try {
-            let _ = sql"UPDATE replies SET status = $status, body = $body WHERE user_id = $user AND idempotency_key = $key".exec()?
-        } catch {
-            err => fail bloody.Unavailable { reason: std.text.show(err) },
-        }
-    }
-    fn release(user: u64, key: str) fails { bloody.Unavailable } {
-        try {
-            let _ = sql"DELETE FROM replies WHERE user_id = $user AND idempotency_key = $key".exec()?
+            let _ = sql"DELETE FROM replies WHERE created_at <= $oldest".exec()?
+            let _ = sql"INSERT INTO replies(user_id, idempotency_key, request, status, body, created_at) VALUES($user, $key, ${reply.request}, ${reply.status}, ${reply.body}, $now)".exec()?
         } catch {
             err => fail bloody.Unavailable { reason: std.text.show(err) },
         }

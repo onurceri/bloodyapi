@@ -7,13 +7,21 @@ priv fn starter_files() -> Vec<(str, str)> {
         ("main.blood", r##"namespace starter
 
 /// Every route the app answers. A handler missing here is not served.
-pub layer Routes: bloody.Api needs { bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random } {
-    fn routes(mut call: bloody.Call) {
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
         bloody.auth.routes(mut call)
         Route_for_post_notes(mut call)
         Route_for_get_notes(mut call)
         Route_for_get_notes_by_id(mut call)
         Route_for_delete_notes_by_id(mut call)
+    }
+}
+
+pub layer Routes: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+        // A handler that takes `bloody.Once` runs here, in one transaction with its answer.
+        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
     }
 }
 
@@ -36,10 +44,8 @@ pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Ra
     try {
         provide { sql.sqlite.Open("app.db", .{}) } {
             let _ = sql.migrate(migrations().view_of())?
-            provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-                provide { Routes } {
-                    provide { bloody.App("starter", "0.1.0") } { serve() }
-                }
+            provide { Routes } {
+                provide { bloody.App("starter", "0.1.0") } { serve() }
             }
         }
     } catch {
@@ -128,18 +134,16 @@ fn sign_up(email: str) -> str needs { http.App } {
 
 test "a note is written once and read, listed and deleted by its owner" {
     provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
-        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-            provide { Routes } {
-                provide { bloody.App("starter", "0.1.0") } {
-                    let ada = sign_up("ada@example.com")
-                    let made = ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")
-                    assert made.status == 201
-                    assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
-                    assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
-                    assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
-                    assert ask(.Delete, "/notes/1", ada).status == 204
-                    assert ask(.Get, "/notes/1", ada).status == 404
-                }
+        provide { Routes } {
+            provide { bloody.App("starter", "0.1.0") } {
+                let ada = sign_up("ada@example.com")
+                let made = ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")
+                assert made.status == 201
+                assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
+                assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
+                assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
+                assert ask(.Delete, "/notes/1", ada).status == 204
+                assert ask(.Get, "/notes/1", ada).status == 404
             }
         }
     }
@@ -147,17 +151,15 @@ test "a note is written once and read, listed and deleted by its owner" {
 
 test "strangers and other users cannot reach a note" {
     provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
-        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-            provide { Routes } {
-                provide { bloody.App("starter", "0.1.0") } {
-                    let ada = sign_up("ada@example.com")
-                    let bob = sign_up("bob@example.com")
-                    assert ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1").status == 201
-                    assert ask(.Get, "/notes/1", "").status == 401
-                    assert ask(.Get, "/notes/1", bob).status == 404
-                    assert ask(.Delete, "/notes/1", bob).status == 404
-                    assert ask(.Get, "/notes/1", ada).status == 200
-                }
+        provide { Routes } {
+            provide { bloody.App("starter", "0.1.0") } {
+                let ada = sign_up("ada@example.com")
+                let bob = sign_up("bob@example.com")
+                assert ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1").status == 201
+                assert ask(.Get, "/notes/1", "").status == 401
+                assert ask(.Get, "/notes/1", bob).status == 404
+                assert ask(.Delete, "/notes/1", bob).status == 404
+                assert ask(.Get, "/notes/1", ada).status == 200
             }
         }
     }

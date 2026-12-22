@@ -18,18 +18,16 @@ fn sign_up(email: str) -> str needs { http.App } {
 
 test "a note is written once and read, listed and deleted by its owner" {
     provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
-        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-            provide { Routes } {
-                provide { bloody.App("starter", "0.1.0") } {
-                    let ada = sign_up("ada@example.com")
-                    let made = ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")
-                    assert made.status == 201
-                    assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
-                    assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
-                    assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
-                    assert ask(.Delete, "/notes/1", ada).status == 204
-                    assert ask(.Get, "/notes/1", ada).status == 404
-                }
+        provide { Routes } {
+            provide { bloody.App("starter", "0.1.0") } {
+                let ada = sign_up("ada@example.com")
+                let made = ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")
+                assert made.status == 201
+                assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
+                assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
+                assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
+                assert ask(.Delete, "/notes/1", ada).status == 204
+                assert ask(.Get, "/notes/1", ada).status == 404
             }
         }
     }
@@ -37,17 +35,15 @@ test "a note is written once and read, listed and deleted by its owner" {
 
 test "strangers and other users cannot reach a note" {
     provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
-        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-            provide { Routes } {
-                provide { bloody.App("starter", "0.1.0") } {
-                    let ada = sign_up("ada@example.com")
-                    let bob = sign_up("bob@example.com")
-                    assert ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1").status == 201
-                    assert ask(.Get, "/notes/1", "").status == 401
-                    assert ask(.Get, "/notes/1", bob).status == 404
-                    assert ask(.Delete, "/notes/1", bob).status == 404
-                    assert ask(.Get, "/notes/1", ada).status == 200
-                }
+        provide { Routes } {
+            provide { bloody.App("starter", "0.1.0") } {
+                let ada = sign_up("ada@example.com")
+                let bob = sign_up("bob@example.com")
+                assert ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1").status == 201
+                assert ask(.Get, "/notes/1", "").status == 401
+                assert ask(.Get, "/notes/1", bob).status == 404
+                assert ask(.Delete, "/notes/1", bob).status == 404
+                assert ask(.Get, "/notes/1", ada).status == 200
             }
         }
     }

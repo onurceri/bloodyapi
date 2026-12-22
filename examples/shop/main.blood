@@ -1,7 +1,8 @@
 namespace shop
 
-pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random } {
-    fn routes(mut call: bloody.Call) {
+/// Every route the shop answers, over the database it is given.
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    provide { SqlOrders, bloody.auth.SqlSessions, bloody.once.SqlReplies } {
         bloody.auth.routes(mut call)
         Route_for_post_orders(mut call)
         Route_for_get_orders(mut call)
@@ -10,15 +11,21 @@ pub layer Shop: bloody.Api needs { Orders, bloody.Sessions, bloody.Replies, sql.
     }
 }
 
+pub layer Shop: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+        // A handler that takes `bloody.Once` runs here, in one transaction with its answer.
+        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
+    }
+}
+
 /// Serves the shop on port 8080 and keeps its data in `shop.db`.
 pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio } {
     try {
         provide { sql.sqlite.Open("shop.db", .{}) } {
             let _ = sql.migrate(migrations().view_of())?
-            provide { SqlOrders, bloody.auth.SqlSessions, bloody.once.SqlReplies } {
-                provide { Shop } {
-                    provide { bloody.App("Shop", "0.1.0") } { serve() }
-                }
+            provide { Shop } {
+                provide { bloody.App("Shop", "0.1.0") } { serve() }
             }
         }
     } catch {
