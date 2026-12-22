@@ -1,0 +1,103 @@
+/// Finds what the compiler cannot: handlers that are not served, not safe to repeat, or not
+/// tied to their user. It reads source text, so it needs handlers laid out one per definition.
+namespace bloody.cli
+
+/// One problem in a project's source.
+@derive(std.Json, Eq, Show)
+pub struct Finding {
+    pub rule: str,
+    pub file: str,
+    pub line: u64,
+    pub message: str,
+}
+
+priv struct Source { file: str, lines: Vec<str> }
+
+priv struct Handler { name: str, file: str, line: u64, signature: str, body: str, excused: bool }
+
+/// Reads every `.blood` file under `root` except tests and hidden folders.
+priv fn sources(root: str) -> Vec<Source> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<Source> = []
+    let folders: Vec<str> = [root.clone()]
+    let at: u64 = 0
+    while at < folders.len() {
+        let folder = folders[at].clone()
+        at += 1
+        for entry in std.sys.Fs.list(folder)? {
+            if entry.name.starts_with(".") { continue }
+            let path = if folder == "." { entry.name.clone() } else { "${folder}/${entry.name}" }
+            if entry.kind is .Dir {
+                folders.push(path)
+            } else if path.ends_with(".blood") && !path.ends_with("_tests.blood") {
+                let text = std.sys.Fs.read_text(path)?
+                out.push(Source { file: path, lines: [l.clone() for l in text.split("\n")] })
+            }
+        }
+    }
+    out
+}
+
+priv fn audit(files: Vec<Source>) -> Vec<Finding> {
+    let handlers: Vec<Handler> = []
+    let code: str = ""
+    for f in files {
+        find_handlers(f, mut handlers)
+        for line in f.lines {
+            if !line.trim().starts_with("//") { code.push(line); code.push("\n") }
+        }
+    }
+    let out: Vec<Finding> = []
+    for h in handlers {
+        if !code.contains("Route_for_${h.name}(") {
+            out.push(h.finding("unlisted_route", "`${h.name}` is not served; add `Route_for_${h.name}(mut call)` to the app's routes"))
+        }
+        let signed_in = h.signature.contains("bloody.CurrentUser")
+        if h.name.starts_with("post_") && signed_in && !h.signature.contains("bloody.Once") && !h.excused {
+            out.push(h.finding("repeatable_post", "a repeated `${h.name}` does its work twice; take `_once: bloody.Once`, or write `// repeats: <why that is fine>` above it"))
+        }
+        if signed_in && user_name(h.signature) is .Some(user) {
+            if !user.starts_with("_") && !h.body.contains("${user}.id()") {
+                out.push(h.finding("unused_user", "`${h.name}` never uses `${user}.id()`, so any signed-in user gets the same rows; put the owner in the query, or name it `_${user}` if that is meant"))
+            }
+        }
+    }
+    out
+}
+
+priv fn Handler.finding(h: Handler, rule: str, message: str) -> Finding {
+    Finding { rule: rule.clone(), file: h.file.clone(), line: h.line, message: message.clone() }
+}
+
+priv fn find_handlers(f: Source, mut out: Vec<Handler>) {
+    for i in 0..f.lines.len() {
+        let derive = f.lines[i].trim()
+        if !derive.starts_with("@derive(") || !derive.contains("bloody.Route") { continue }
+        let start = i + 1
+        while start < f.lines.len() && !f.lines[start].contains("fn ") { start += 1 }
+        if start == f.lines.len() { continue }
+        let end = start
+        while end + 1 < f.lines.len() && !f.lines[end].starts_with("}") && !(end == start && f.lines[end].ends_with("}")) { end += 1 }
+        let text: str = ""
+        for k in start..end + 1 { text.push(f.lines[k]); text.push("\n") }
+        let name = text.split("fn ")[1].split("(")[0].trim()
+        let signature = text.split(")")[0].clone()
+        let body: str = text[signature.len()..text.len()].clone()
+        let excused = false
+        let above = i
+        while above > 0 && f.lines[above - 1].trim().starts_with("//") {
+            above -= 1
+            if f.lines[above].trim().starts_with("// repeats: ") { excused = true }
+        }
+        out.push(Handler { name, file: f.file.clone(), line: start + 1, signature, body, excused })
+    }
+}
+
+/// The name of the `bloody.CurrentUser` parameter.
+priv fn user_name(signature: str) -> Option<str> {
+    let before: str = signature.split("bloody.CurrentUser")[0].trim().clone()
+    if !before.ends_with(":") { return .None }
+    let spaced: str = before.replace(":", " ").replace("(", " ").replace(",", " ").trim().clone()
+    let name: str = ""
+    for word in spaced.split(" ") { name = word.clone() }
+    .Some(name)
+}

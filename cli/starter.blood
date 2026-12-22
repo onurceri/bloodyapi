@@ -1,0 +1,189 @@
+/// Generated from `examples/starter` by `tools/embed_starter.py`. Do not edit.
+namespace bloody.cli
+
+/// Each file's name and text. `starter` stands for the project's name.
+priv fn starter_files() -> Vec<(str, str)> {
+    [
+        ("main.blood", r##"namespace starter
+
+/// Every route the app answers. A handler missing here is not served.
+pub layer Routes: bloody.Api needs { bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        bloody.auth.routes(mut call)
+        Route_for_post_notes(mut call)
+        Route_for_get_notes(mut call)
+        Route_for_get_notes_by_id(mut call)
+        Route_for_delete_notes_by_id(mut call)
+    }
+}
+
+/// Add new migrations at the end. Never change one that has run.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        bloody.auth.migration(1),
+        bloody.once.migration(2),
+        sql.Migration {
+            version: 3,
+            name: "notes",
+            up: "CREATE TABLE notes(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL);
+CREATE INDEX notes_by_user ON notes(user_id, id)",
+        },
+    ]
+}
+
+/// Serves the app on port 8080 and keeps its data in `app.db`.
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio } {
+    try {
+        provide { sql.sqlite.Open("app.db", .{}) } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+                provide { Routes } {
+                    provide { bloody.App("starter", "0.1.0") } { serve() }
+                }
+            }
+        }
+    } catch {
+        err => { std.sys.Stdio.eprintln("starter: ${std.text.show(err)}"); 1 },
+    }
+}
+
+priv fn serve() -> u8 needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("starter: http://127.0.0.1:8080/docs")
+    try {
+        http.serve(8080)?
+        0
+    } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("starter: port 8080 is not free"); 1 },
+        conflict => { std.sys.Stdio.eprintln("starter: ${std.text.show(conflict)}"); 1 },
+    }
+}
+"##),
+        ("notes.blood", r##"/// Notes that belong to the user who wrote them. Copy this file's shape for a new feature.
+namespace starter
+
+@derive(std.Json)
+pub struct NewNote {
+    pub text: str,
+}
+
+@derive(std.Json, sql.Row)
+pub struct Note {
+    pub id: u64,
+    pub text: str,
+}
+
+@derive(Copy, bloody.Error)
+pub enum NoteError {
+    /// You have no note with this id.
+    @bloody.Error(status: 404)
+    NoSuchNote,
+}
+
+/// Write a note
+@derive(bloody.Route)
+pub fn post_notes(user: bloody.CurrentUser, _once: bloody.Once, input: NewNote) -> Note needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO notes(user_id, text) VALUES(${user.id()}, ${input.text}) RETURNING id, text".returning_one<Note>()?
+}
+
+/// List your notes
+@derive(bloody.Route)
+pub fn get_notes(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Note> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT id, text FROM notes WHERE user_id = ${user.id()} AND id > ${page.after} ORDER BY id LIMIT ${page.limit()}".query_as<Note>()?
+    bloody.Items.of(move rows, page, |note| note.id)
+}
+
+/// Read one of your notes
+@derive(bloody.Route)
+pub fn get_notes_by_id(user: bloody.CurrentUser, id: u64) -> Note needs { sql.Db } fails { NoteError, sql.Error } {
+    let .Some(note) = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()? else {
+        fail NoteError.NoSuchNote
+    }
+    note
+}
+
+/// Delete one of your notes
+@derive(bloody.Route)
+pub fn delete_notes_by_id(user: bloody.CurrentUser, id: u64) needs { sql.Db } fails { NoteError, sql.Error } {
+    let gone = sql"DELETE FROM notes WHERE id = $id AND user_id = ${user.id()}".exec()?
+    if gone == 0 { fail NoteError.NoSuchNote }
+}
+"##),
+        ("notes_tests.blood", r##"/// The whole app in memory: real SQL, a clock the test controls, and no socket.
+namespace starter
+
+fn ask(method: http.Method, target: str, token: str, body: str = "", key: str = "") -> http.Response needs { http.App } {
+    let headers: str = "Authorization: Bearer ${token}\r\n"
+    if key != "" { headers.push("Idempotency-Key: ${key}\r\n") }
+    http.call(method, target, headers, body)
+}
+
+fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
+
+/// Creates an account and returns its session token.
+fn sign_up(email: str) -> str needs { http.App } {
+    let body = text(http.call(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"))
+    let parts = body.split("\"token\":\"")
+    if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
+}
+
+test "a note is written once and read, listed and deleted by its owner" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+            provide { Routes } {
+                provide { bloody.App("starter", "0.1.0") } {
+                    let ada = sign_up("ada@example.com")
+                    let made = ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")
+                    assert made.status == 201
+                    assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
+                    assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
+                    assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
+                    assert ask(.Delete, "/notes/1", ada).status == 204
+                    assert ask(.Get, "/notes/1", ada).status == 404
+                }
+            }
+        }
+    }
+}
+
+test "strangers and other users cannot reach a note" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+            provide { Routes } {
+                provide { bloody.App("starter", "0.1.0") } {
+                    let ada = sign_up("ada@example.com")
+                    let bob = sign_up("bob@example.com")
+                    assert ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1").status == 201
+                    assert ask(.Get, "/notes/1", "").status == 401
+                    assert ask(.Get, "/notes/1", bob).status == 404
+                    assert ask(.Delete, "/notes/1", bob).status == 404
+                    assert ask(.Get, "/notes/1", ada).status == 200
+                }
+            }
+        }
+    }
+}
+"##),
+        ("AGENTS.md", r##"# Working on starter
+
+An API built with [Bloody](https://github.com/onurceri/bloodyapi). Its guide is `docs/guide.md`
+there. `notes.blood` shows the shape of a feature.
+
+## Add an endpoint
+
+1. Write the input and output structs. Put limits in refined types, not in the handler.
+2. Add each failure to the feature's error enum with its `@bloody.Error(status: ...)`.
+3. Write the handler with `@derive(bloody.Route)`. Its name is its route: `get_notes_by_id` is
+   `GET /notes/{id}`. State its access with `user: bloody.CurrentUser` or `_access: bloody.Public`.
+4. Take `_once: bloody.Once` in a `post_` handler. Return lists as `bloody.Items`.
+5. Put the owner in every query, and answer `404` for someone else's row.
+6. Add `Route_for_<name>(mut call)` to `Routes` in `main.blood`.
+7. Test success, no session, bad input and another user's row.
+
+## Check your work
+
+Run `bloody check` after each change. It type-checks, runs the tests and finds routes that are
+not served, repeatable or tied to their user. Its messages say what to write. Do not weaken a
+type or a test to get past one.
+"##),
+    ]
+}

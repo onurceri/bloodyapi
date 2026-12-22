@@ -1,0 +1,6 @@
+/// `bloody`: starts a Bloody project and checks one.
+Package {
+    name: "bloody.cli"
+    entry: "bloody.cli.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+}

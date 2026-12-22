@@ -1,0 +1,37 @@
+namespace bloody.cli
+
+fn found_in(text: str) -> Vec<Finding> {
+    audit([Source { file: "notes.blood", lines: [l.clone() for l in text.split("\n")] }])
+}
+
+fn rules(text: str) -> str {
+    let found = found_in(text)
+    std.text.join([f.rule.clone() for f in found], ",")
+}
+
+priv const SERVED: str = "fn routes() { Route_for_post_notes(mut call); Route_for_get_notes(mut call) }\n"
+
+test "a handler that is not listed is found where it is written" {
+    let found = found_in("/// Up\n@derive(bloody.Route)\npub fn get_up(_access: bloody.Public) -> str { \"ok\" }\n")
+    assert found.len() == 1
+    assert found[0].rule == "unlisted_route"
+    assert found[0].file == "notes.blood" && found[0].line == 3
+}
+
+test "a listing in a comment does not count" {
+    assert rules("@derive(bloody.Route)\npub fn get_up(_access: bloody.Public) -> str { \"ok\" }\n// Route_for_get_up(mut call)\n") == "unlisted_route"
+}
+
+test "a post must be repeatable or say why not" {
+    let handler: str = "@derive(bloody.Route)\npub fn post_notes(user: bloody.CurrentUser, input: New) -> Note {\n    save(user.id(), input)\n}\n"
+    assert rules("${SERVED}${handler}") == "repeatable_post"
+    assert rules("${SERVED}// repeats: a second save changes nothing\n${handler}") == ""
+    assert rules("${SERVED}${handler.replace(", input", ", _once: bloody.Once, input")}") == ""
+}
+
+test "a handler that ignores its user is found unless it says so" {
+    let handler: str = "@derive(bloody.Route)\npub fn get_notes(user: bloody.CurrentUser) -> Notes {\n    all()\n}\n"
+    assert rules("${SERVED}${handler}") == "unused_user"
+    assert rules("${SERVED}${handler.replace("user:", "_user:")}") == ""
+    assert rules("${SERVED}${handler.replace("all()", "of(user.id())")}") == ""
+}
