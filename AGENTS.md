@@ -1,0 +1,36 @@
+# Working with Bloody
+
+For agents that build an API with Bloody or change Bloody itself. Rules are in
+[docs/guide.md](docs/guide.md); copy the shape of [examples/shop](examples/shop).
+
+## Add an endpoint
+
+1. Write the input and output structs. Put limits in refined types, not in the handler.
+2. Add each failure to the feature's error enum with its `@bloody.Error(status: ...)`.
+3. Write the handler with `@derive(bloody.Route)`. State its access.
+4. Add `Route_for_<name>(mut call)` to the app's `routes`. Forgetting this is silent.
+5. Test success, no session, bad input, and another user's record.
+
+Look records up by `user.id()` and answer `404` for someone else's, so ids do not leak.
+
+## Check your work
+
+```sh
+blood check && blood test && blood lint
+```
+
+Refusals say what to write. Do not weaken a type or a test to get past one.
+Lint also reports advice about the `http` and `tls` packages; only fix `bloody` and `shop`.
+
+## Change Bloody
+
+| File | Holds |
+|---|---|
+| `bloody/route.blood` | the derive that turns a signature into a route |
+| `bloody/call.blood` | what generated routes call: access, inputs, answers |
+| `bloody/query.blood`, `bloody/error.blood` | the other two derives |
+| `bloody/schema.blood`, `bloody/openapi.blood` | JSON Schema, the document, `/docs` |
+| `bloody/app.blood` | the `http.App` that serves it |
+
+Use what Blood ships before writing your own. If a Blood release covers something here, delete
+ours.
