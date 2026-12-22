@@ -171,8 +171,27 @@ pub layer Shop: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
 does nothing for other handlers. Provide every layer that uses SQL inside `all_routes`, or its
 writes stay outside the transaction. Without `transact`, a `bloody.Once` handler answers `500`.
 
-Then provide it and call `http.serve`, as [`main.blood`](../examples/shop/main.blood) does.
+Then provide it and call `bloody.serve`, as [`main.blood`](../examples/shop/main.blood) does.
 A route missing from this list is not served; `bloody check` finds it.
+
+## Run it
+
+| Variable | Means | When unset |
+|---|---|---|
+| `PORT` | the port | `8080` |
+| `HOST` | `0.0.0.0` to accept other machines | `127.0.0.1` |
+| `DATABASE` | the SQLite file; read in your `main` | `app.db` |
+
+`SIGTERM` and Ctrl-C let requests under way finish, then exit with `0`. Put a proxy such as Caddy
+in front for TLS and for limits by client address.
+
+To let a web page on another origin call the app, provide `bloody.Cors` inside `bloody.App`:
+
+```rust
+provide { bloody.App("Shop", "0.1.0") } {
+    provide { bloody.Cors("https://shop.example") } { bloody.serve("shop") }
+}
+```
 
 ## Test
 
@@ -193,3 +212,26 @@ Provide an in-memory database and a test clock, then call the app with `http.cal
 It exits `0` when all is well and `1` when not. `--json` prints one object with `ok`, `steps` and
 `findings`. These rules read text, not types: they catch slips and do not prove that a query is
 right. A test with a second user does.
+
+## Extend
+
+Bloody's core knows none of its add-ons. They use two openings, and so can you:
+
+- **Your own sessions:** a layer for `bloody.Sessions`, whose `user_of(token)` answers a user id.
+  Verify a JWT there, or ask another service. Leave out `bloody.auth`.
+- **Anything else over HTTP:** a layer for `http.App` that needs `http.App`. It can add plain
+  `http` routes, with ids from `bloody.OWN_ROUTES`, or change every answer, as `bloody.Cors` does.
+
+[`extend_tests.blood`](../examples/shop/extend_tests.blood) does both.
+
+## Blood notes
+
+Things that cost time when you are new to Blood:
+
+- A closure cannot declare `needs`, and a trait method cannot either. Pass services through a
+  named function's `needs`.
+- `catch { err => ... }` can use `err` only when one error type is left. Name the others first.
+- `s.len()` counts bytes. For characters use `std.text.char_count(s)`.
+- A length rule is a type too: `type Name = str where 1 <= self.len() && self.len() <= 50`.
+- `sql"... ${value}"` sends `value` as a parameter, never as SQL text.
+- `blood map std.text` lists a module, `blood show NAME` explains a definition and `blood guide TOPIC` a subject.

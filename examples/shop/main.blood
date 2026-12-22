@@ -20,27 +20,17 @@ pub layer Shop: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
     }
 }
 
-/// Serves the shop on port 8080 and keeps its data in `shop.db`.
-pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio } {
+/// Serves the app. `DATABASE` is its file, `shop.db` when unset; see `bloody.serve` for the rest.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+    let file: str = std.sys.Env.var("DATABASE") ?? "shop.db"
     try {
-        provide { sql.sqlite.Open("shop.db", .{}) } {
+        provide { sql.sqlite.Open(file, .{}) } {
             let _ = sql.migrate(migrations().view_of())?
             provide { Shop } {
-                provide { bloody.App("Shop", "0.1.0") } { serve() }
+                provide { bloody.App("Shop", "0.1.0") } { bloody.serve("shop") }
             }
         }
     } catch {
         err => { std.sys.Stdio.eprintln("shop: ${std.text.show(err)}"); 1 },
-    }
-}
-
-priv fn serve() -> u8 needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
-    std.sys.Stdio.eprintln("shop: http://127.0.0.1:8080/docs")
-    try {
-        http.serve(8080)?
-        0
-    } catch {
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("shop: port 8080 is not free"); 1 },
-        conflict => { std.sys.Stdio.eprintln("shop: ${std.text.show(conflict)}"); 1 },
     }
 }

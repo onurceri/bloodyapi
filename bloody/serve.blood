@@ -1,0 +1,54 @@
+/// Runs an app: where it listens, how it stops, and which web pages may call it.
+namespace bloody
+
+/// Serves the provided `http.App` until `SIGTERM` or Ctrl-C, then finishes the requests under
+/// way. `PORT` chooses the port, 8080 when unset. It listens on this machine only, unless
+/// `HOST` is `0.0.0.0`. Answers the program's exit code.
+pub fn serve(name: str) -> u8 needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+    let port_text: str = std.sys.Env.var("PORT") ?? "8080"
+    let port: u64 = std.num.parse_u64(port_text) ?? 0
+    if port == 0 || port > 65535 {
+        std.sys.Stdio.eprintln("${name}: PORT must be 1 to 65535, not `${port_text}`")
+        return 2
+    }
+    let host: str = std.sys.Env.var("HOST") ?? "127.0.0.1"
+    let options: http.ServeOptions = match host {
+        "127.0.0.1" => http.ServeOptions {},
+        "0.0.0.0" => http.ServeOptions { addr: http.ANY_ADDR },
+        _ => {
+            std.sys.Stdio.eprintln("${name}: HOST must be `127.0.0.1` or `0.0.0.0`, not `${host}`")
+            return 2
+        },
+    }
+    let listener: std.os.Fd = try { http.listen_on(options.addr, port.to_u16())? } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("${name}: port ${port} is not free"); return 1 },
+    }
+    defer { std.sys.Net.close(move listener) ?? () }
+    try {
+        let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int])?
+        defer { std.sys.Signals.close(move signals) ?? () }
+        std.sys.Stdio.eprintln("${name}: http://${host}:${port}/docs")
+        http.serve_on_signals(listener, signals, options, |_ms: u64| -> http.TickAction { http.TickAction.Continue })?
+        0
+    } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("${name}: the system refused to listen or to wait for requests"); 1 },
+        conflict => { std.sys.Stdio.eprintln("${name}: ${std.text.show(conflict)}"); 1 },
+    }
+}
+
+/// Lets web pages from `origins`, separated by commas, call the app: `https://shop.example`.
+/// Provide it inside [[App]]. Without it, browsers let only pages of the app's own origin in.
+pub layer Cors(origins: str): http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        let config = http.CorsConfig {
+            allow_origins: [o.trim().clone() for o in origins.split(",") if o.trim() != ""],
+            allow_headers: "Authorization, Content-Type, Idempotency-Key",
+            max_age_secs: .Some(600),
+        }
+        if req.cors_preflight(config) is .Some(answer) { return answer }
+        let reply = http.App.handle(mut req)
+        req.apply_cors(mut reply, config)
+        reply
+    }
+}

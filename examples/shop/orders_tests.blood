@@ -400,3 +400,24 @@ test "flags and optional numbers are read strictly" {
     assert flags("open=true&after=x") == "after: a whole number"
     assert flags("") == "open: a value"
 }
+
+test "only the listed web origins may call the app" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { Shop } {
+            provide { bloody.App("Shop", "0.1.0") } {
+                provide { bloody.Cors("https://a.example, https://b.example") } {
+                    let asked = http.call(.Options, "/orders", "Origin: https://b.example\r\nAccess-Control-Request-Method: POST\r\n", "")
+                    assert asked.status == 204
+                    assert asked.header("Access-Control-Allow-Origin") == .Some("https://b.example")
+                    assert (asked.header("Access-Control-Allow-Headers") ?? "").contains("Idempotency-Key")
+                    // A refusal carries the header too, or the page could not read it.
+                    let refused = http.call(.Get, "/orders", "Origin: https://a.example\r\n", "")
+                    assert refused.status == 401
+                    assert refused.header("Access-Control-Allow-Origin") == .Some("https://a.example")
+                    let other = http.call(.Get, "/orders", "Origin: https://evil.example\r\n", "")
+                    assert other.header("Access-Control-Allow-Origin") is .None
+                }
+            }
+        }
+    }
+}

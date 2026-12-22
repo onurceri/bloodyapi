@@ -2,7 +2,7 @@
 /// the access rule, the input checks, the error answers and the OpenAPI document come from it.
 Package {
     name: "bloody"
-    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]

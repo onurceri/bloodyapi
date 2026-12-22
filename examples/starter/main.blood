@@ -33,27 +33,17 @@ CREATE INDEX notes_by_user ON notes(user_id, id)",
     ]
 }
 
-/// Serves the app on port 8080 and keeps its data in `app.db`.
-pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio } {
+/// Serves the app. `DATABASE` is its file, `app.db` when unset; see `bloody.serve` for the rest.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+    let file: str = std.sys.Env.var("DATABASE") ?? "app.db"
     try {
-        provide { sql.sqlite.Open("app.db", .{}) } {
+        provide { sql.sqlite.Open(file, .{}) } {
             let _ = sql.migrate(migrations().view_of())?
             provide { Routes } {
-                provide { bloody.App("starter", "0.1.0") } { serve() }
+                provide { bloody.App("starter", "0.1.0") } { bloody.serve("starter") }
             }
         }
     } catch {
         err => { std.sys.Stdio.eprintln("starter: ${std.text.show(err)}"); 1 },
-    }
-}
-
-priv fn serve() -> u8 needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
-    std.sys.Stdio.eprintln("starter: http://127.0.0.1:8080/docs")
-    try {
-        http.serve(8080)?
-        0
-    } catch {
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("starter: port 8080 is not free"); 1 },
-        conflict => { std.sys.Stdio.eprintln("starter: ${std.text.show(conflict)}"); 1 },
     }
 }

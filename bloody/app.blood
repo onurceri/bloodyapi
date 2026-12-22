@@ -1,6 +1,9 @@
 /// Serves an [[Api]] over HTTP, with its document at `/openapi.json` and its page at `/docs`.
 namespace bloody
 
+/// The first id for routes an app adds itself, in a layer over [[App]].
+pub const OWN_ROUTES: u32 = 3000000
+
 priv const OPENAPI_ID: u32 = 4000000
 priv const DOCS_ID: u32 = 4000001
 

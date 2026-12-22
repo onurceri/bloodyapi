@@ -37,7 +37,7 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `bloody/call.blood` | what generated routes call: access, inputs, answers |
 | `bloody/query.blood`, `bloody/error.blood` | the other two derives |
 | `bloody/schema.blood`, `bloody/openapi.blood` | JSON Schema, the document, `/docs` |
-| `bloody/app.blood` | the `http.App` that serves it |
+| `bloody/app.blood`, `bloody/serve.blood` | the `http.App`, and running it |
 | `bloody/once.blood`, `once/once.blood` | idempotency keys, and their SQL storage |
 | `bloody/page.blood` | pages |
 | `auth/auth.blood` | accounts and sessions |
