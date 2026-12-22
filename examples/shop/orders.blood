@@ -1,0 +1,72 @@
+namespace shop
+
+pub type Quantity = u32 where 1 <= self && self <= 100
+pub type PageSize = u64 where 1 <= self && self <= 50
+
+@derive(std.Json, Eq, Show)
+pub struct NewOrder {
+    pub item: str,
+    pub quantity: Quantity,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Order {
+    pub id: u64,
+    pub item: str,
+    pub quantity: Quantity,
+}
+
+@derive(Copy, bloody.Query)
+pub struct Page {
+    pub size: PageSize,
+    pub after: u64,
+}
+
+@derive(Copy, bloody.Error)
+pub enum OrderError {
+    /// The item has no stock left.
+    @bloody.Error(status: 409)
+    OutOfStock,
+    /// You have no order with this id.
+    @bloody.Error(status: 404)
+    NoSuchOrder { id: u64 },
+}
+
+pub service Orders {
+    fn place(user: u64, order: NewOrder) -> Order fails { OrderError }
+    fn find(user: u64, id: u64) -> Order fails { OrderError }
+    fn list(user: u64, page: Page) -> Vec<Order>
+}
+
+/// Place an order
+@derive(bloody.Route)
+pub fn post_orders(user: bloody.CurrentUser, input: NewOrder) -> Order needs { Orders } fails { OrderError } {
+    Orders.place(user.id(), input)?
+}
+
+/// Read one of your orders
+@derive(bloody.Route)
+pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orders } fails { OrderError } {
+    Orders.find(user.id(), id)?
+}
+
+/// List your orders
+@derive(bloody.Route)
+pub fn get_orders(user: bloody.CurrentUser, page: Page) -> Vec<Order> needs { Orders } {
+    Orders.list(user.id(), page)
+}
+
+/// Tell whether the service is up
+@derive(bloody.Route)
+pub fn get_health(_access: bloody.Public) -> str {
+    "ok"
+}
+
+pub layer Shop: bloody.Api needs { Orders, bloody.Sessions } {
+    fn routes(mut call: bloody.Call) {
+        Route_for_post_orders(mut call)
+        Route_for_get_orders_by_id(mut call)
+        Route_for_get_orders(mut call)
+        Route_for_get_health(mut call)
+    }
+}

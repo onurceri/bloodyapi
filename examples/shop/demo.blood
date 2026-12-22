@@ -1,0 +1,22 @@
+/// Fixed data, so the example runs with no database.
+namespace shop
+
+pub layer DemoOrders: Orders {
+    fn place(_user: u64, order: NewOrder) -> Order fails { OrderError } {
+        if order.item == "sold-out" { fail .OutOfStock }
+        Order { id: 1, item: order.item.clone(), quantity: order.quantity }
+    }
+    fn find(user: u64, id: u64) -> Order fails { OrderError } {
+        if user != 7 || id != 1 { fail .NoSuchOrder { id } }
+        Order { id, item: "tea", quantity: 2 }
+    }
+    fn list(user: u64, _page: Page) -> Vec<Order> {
+        if user == 7 { [Order { id: 1, item: "tea", quantity: 2 }] } else { [] }
+    }
+}
+
+pub layer DemoSessions: bloody.Sessions {
+    fn user_of(token: str) -> Option<u64> {
+        match token { "demo" => .Some(7), "other" => .Some(8), _ => .None }
+    }
+}

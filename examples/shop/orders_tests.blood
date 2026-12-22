@@ -1,0 +1,70 @@
+namespace shop
+
+fn ask(method: http.Method, target: str, token: str = "", body: str = "") -> http.Response {
+    let headers: str = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    provide { DemoOrders, DemoSessions } {
+        provide { Shop } {
+            provide { bloody.App("Shop", "0.1.0") } { http.call(method, target, headers, body) }
+        }
+    }
+}
+
+fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
+
+test "an order is created for a signed-in user" {
+    let r = ask(.Post, "/orders", "demo", "{\"item\":\"tea\",\"quantity\":2}")
+    assert r.status == 201
+    assert text(r) == "{\"id\":1,\"item\":\"tea\",\"quantity\":2}"
+}
+
+test "no session is refused before the body is read" {
+    let r = ask(.Post, "/orders", "", "not json")
+    assert r.status == 401
+    assert text(r).contains("\"code\":\"unauthenticated\"")
+}
+
+test "a body that breaks its type's rule is refused by name" {
+    let r = ask(.Post, "/orders", "demo", "{\"item\":\"tea\",\"quantity\":500}")
+    assert r.status == 422
+    assert text(r).contains("\"code\":\"bad_input\",\"detail\":\"quantity: expected Quantity (1 <= self && self <= 100)\"")
+}
+
+test "a query that breaks its type's rule is refused by name" {
+    assert ask(.Get, "/orders?size=20&after=0", "demo").status == 200
+    let r = ask(.Get, "/orders?size=500&after=0", "demo")
+    assert r.status == 422
+    assert text(r).contains("size: expected PageSize (1 <= self && self <= 50), found 500")
+}
+
+test "a declared error answers its own status and code" {
+    let r = ask(.Post, "/orders", "demo", "{\"item\":\"sold-out\",\"quantity\":1}")
+    assert r.status == 409
+    assert text(r).contains("\"code\":\"out_of_stock\",\"detail\":\"The item has no stock left.\"")
+}
+
+test "another user's order is not found" {
+    assert ask(.Get, "/orders/1", "demo").status == 200
+    assert ask(.Get, "/orders/1", "other").status == 404
+    assert ask(.Get, "/orders/one", "demo").status == 422
+}
+
+test "a public route needs no session, and other paths and methods are refused" {
+    assert ask(.Get, "/health").status == 200
+    assert ask(.Get, "/nothing").status == 404
+    assert ask(.Delete, "/orders", "demo").status == 405
+}
+
+test "the OpenAPI document comes from the signatures" {
+    let doc = text(ask(.Get, "/openapi.json"))
+    let is_json: bool = try {
+        let _ = std.json.decode_value_bytes(std.bytes.of_str(doc), 32)?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    assert is_json
+    assert doc.contains("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100")
+    assert doc.contains("\"x-needs\":[\"shop.Orders\"]")
+    assert doc.contains("\"409\":{\"description\":\"`out_of_stock`: The item has no stock left.\"")
+    assert ask(.Get, "/docs").status == 200
+}
