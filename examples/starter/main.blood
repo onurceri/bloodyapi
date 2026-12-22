@@ -1,0 +1,53 @@
+namespace starter
+
+/// Every route the app answers. A handler missing here is not served.
+pub layer Routes: bloody.Api needs { bloody.Sessions, bloody.Replies, sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        bloody.auth.routes(mut call)
+        Route_for_post_notes(mut call)
+        Route_for_get_notes(mut call)
+        Route_for_get_notes_by_id(mut call)
+        Route_for_delete_notes_by_id(mut call)
+    }
+}
+
+/// Add new migrations at the end. Never change one that has run.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        bloody.auth.migration(1),
+        bloody.once.migration(2),
+        sql.Migration {
+            version: 3,
+            name: "notes",
+            up: "CREATE TABLE notes(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL);
+CREATE INDEX notes_by_user ON notes(user_id, id)",
+        },
+    ]
+}
+
+/// Serves the app on port 8080 and keeps its data in `app.db`.
+pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio } {
+    try {
+        provide { sql.sqlite.Open("app.db", .{}) } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+                provide { Routes } {
+                    provide { bloody.App("starter", "0.1.0") } { serve() }
+                }
+            }
+        }
+    } catch {
+        err => { std.sys.Stdio.eprintln("starter: ${std.text.show(err)}"); 1 },
+    }
+}
+
+priv fn serve() -> u8 needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("starter: http://127.0.0.1:8080/docs")
+    try {
+        http.serve(8080)?
+        0
+    } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("starter: port 8080 is not free"); 1 },
+        conflict => { std.sys.Stdio.eprintln("starter: ${std.text.show(conflict)}"); 1 },
+    }
+}

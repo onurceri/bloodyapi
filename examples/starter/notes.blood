@@ -1,0 +1,49 @@
+/// Notes that belong to the user who wrote them. Copy this file's shape for a new feature.
+namespace starter
+
+@derive(std.Json)
+pub struct NewNote {
+    pub text: str,
+}
+
+@derive(std.Json, sql.Row)
+pub struct Note {
+    pub id: u64,
+    pub text: str,
+}
+
+@derive(Copy, bloody.Error)
+pub enum NoteError {
+    /// You have no note with this id.
+    @bloody.Error(status: 404)
+    NoSuchNote,
+}
+
+/// Write a note
+@derive(bloody.Route)
+pub fn post_notes(user: bloody.CurrentUser, _once: bloody.Once, input: NewNote) -> Note needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO notes(user_id, text) VALUES(${user.id()}, ${input.text}) RETURNING id, text".returning_one<Note>()?
+}
+
+/// List your notes
+@derive(bloody.Route)
+pub fn get_notes(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Note> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT id, text FROM notes WHERE user_id = ${user.id()} AND id > ${page.after} ORDER BY id LIMIT ${page.limit()}".query_as<Note>()?
+    bloody.Items.of(move rows, page, |note| note.id)
+}
+
+/// Read one of your notes
+@derive(bloody.Route)
+pub fn get_notes_by_id(user: bloody.CurrentUser, id: u64) -> Note needs { sql.Db } fails { NoteError, sql.Error } {
+    let .Some(note) = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()? else {
+        fail NoteError.NoSuchNote
+    }
+    note
+}
+
+/// Delete one of your notes
+@derive(bloody.Route)
+pub fn delete_notes_by_id(user: bloody.CurrentUser, id: u64) needs { sql.Db } fails { NoteError, sql.Error } {
+    let gone = sql"DELETE FROM notes WHERE id = $id AND user_id = ${user.id()}".exec()?
+    if gone == 0 { fail NoteError.NoSuchNote }
+}
