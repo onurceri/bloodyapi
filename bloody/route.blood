@@ -138,7 +138,11 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let needs = [json_str(std.meta.def_info(s, d).path) for d in sig.needs]
     let uses = ["`${std.meta.def_info(s, d).path}`" for d in sig.needs]
     let about: str = if uses.len() == 0 { "Touches no service." } else { "Uses ${std.text.join(uses, ", ")}." }
-    let head = "{\"operationId\":${json_str(sig.name)},\"tags\":[${json_str(path.split("/")[1])}],\"summary\":${json_str(doc)},\"description\":${json_str(about)},\"x-needs\":[${std.text.join(needs, ",")}],\"parameters\":[${std.text.join(params, ",")}]"
+    // The doc comment's first line is the summary, and the rest opens the description.
+    let summary: str = doc.split("\n")[0].trim().clone()
+    let rest: str = doc[doc.split("\n")[0].len()..doc.len()].trim().clone()
+    if rest != "" { about = "${rest}\n\n${about}" }
+    let head = "{\"operationId\":${json_str(sig.name)},\"tags\":[${json_str(path.split("/")[1])}],\"summary\":${json_str(summary)},\"description\":${json_str(about)},\"x-needs\":[${std.text.join(needs, ",")}],\"parameters\":[${std.text.join(params, ",")}]"
     if body_schema != "" {
         head.push(",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":${body_schema}}}}")
     }

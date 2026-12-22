@@ -48,6 +48,8 @@ pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orde
 pub struct OrderFilter { pub item: Option<str> }
 
 /// List your orders
+///
+/// The oldest comes first. Add `item` to see only orders of that item.
 @derive(bloody.Route)
 pub fn get_orders(user: bloody.CurrentUser, filter: OrderFilter, page: bloody.Page) -> bloody.Items<Order> needs { Orders } fails { sql.Error } {
     Orders.list(user.id(), filter, page)?
