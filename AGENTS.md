@@ -14,6 +14,9 @@ For agents that build an API with Bloody or change Bloody itself. Rules are in
 
 Put the owner in every query (`WHERE id = $id AND user_id = $user`) and answer `404` for someone else's, so ids do not leak.
 
+Check a role with a function that returns a type only it can make, and take that type where the
+check matters; see `examples/shop/stock.blood`.
+
 ## Check your work
 
 ```sh
@@ -40,6 +43,9 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `auth/auth.blood` | accounts and sessions |
 | `cli/` | the `bloody` command |
 | `examples/starter` | what `bloody new` writes; run `python3 tools/embed_starter.py` after a change |
+
+Bloody stays small. Add something only when most APIs need it and an ordinary Blood function
+cannot do it. Prefer lifting a limit to adding a concept, and keep one way to do each job.
 
 Use what Blood ships before writing your own. If a Blood release covers something here, delete
 ours.

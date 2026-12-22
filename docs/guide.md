@@ -56,7 +56,8 @@ To keep sessions elsewhere, provide your own `bloody.Sessions` instead.
 
 - **Path:** a parameter with the same name as the `{value}`: `str`, `u64` or a refined `u64`.
 - **Query:** on `GET` and `DELETE`, a struct with `@derive(bloody.Query)`. Its fields are `str`,
-  `u64` or a refined `u64`. A field with a default, such as `= 20`, may be left out.
+  `u64`, a refined `u64` or `bool`, each with or without a default, and `Option<str>` or
+  `Option<u64>` for a filter the caller may leave out.
 - **Body:** on `POST`, `PUT` and `PATCH`, a struct with `@derive(std.Json)`.
 
 Put rules in types, and they hold everywhere the type is used:
@@ -122,11 +123,28 @@ A handler that fails with it answers:
 {"title":"Conflict","status":409,"code":"out_of_stock","detail":"The item has no stock left."}
 ```
 
-`code` comes from the variant's name, so renaming a variant changes your API. A handler has at
-most one error enum. Values inside a variant are never sent to the caller.
+`code` comes from the variant's name, so renaming a variant changes your API. A handler may
+fail with several enums; the document lists them all. Values inside a variant are never sent to the caller.
 
 A handler may also fail with `sql.Error` or `bloody.Unavailable`. Both mean the server failed:
 the caller reads a plain `500`, and the reason goes to standard error.
+
+## Check roles and ownership
+
+There is nothing to learn here: a check is a function. Let it return a type that only it can
+make, and ask for that type where the check matters.
+
+```rust
+pub struct Admin { priv id: u64 }
+
+pub fn require_admin(user: bloody.CurrentUser) -> Admin needs { sql.Db } fails { AccessError, sql.Error }
+
+priv fn set_stock(admin: Admin, item: str, stock: Stock) needs { sql.Db } fails { StockError, sql.Error }
+```
+
+A handler that forgets `require_admin` has no `Admin` to pass, so it does not compile. Its `403`
+is in the document because `AccessError` is in its `fails`. The same shape covers tenants and
+records with an owner. [`stock.blood`](../examples/shop/stock.blood) is the whole example.
 
 ## Assemble and serve
 
@@ -169,7 +187,7 @@ Provide an in-memory database and a test clock, then call the app with `http.cal
 |---|---|---|
 | `unlisted_route` | a handler is in no `routes` list | add `Route_for_<name>(mut call)` |
 | `repeatable_post` | a signed-in `POST` does its work again when repeated | take `bloody.Once`, or write `// repeats: <why that is fine>` above the handler |
-| `unused_user` | a handler requires a user but never reads `user.id()` | put the owner in the query, or name the parameter `_user` |
+| `unused_user` | a handler requires a user but never uses `user` | put the owner in the query, or name the parameter `_user` |
 | `renamed_field` | `@std.Json(rename...)` changes a name that `/openapi.json` cannot see | name the field as callers should read it |
 
 It exits `0` when all is well and `1` when not. `--json` prints one object with `ok`, `steps` and

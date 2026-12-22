@@ -34,6 +34,8 @@ test "a handler that ignores its user is found unless it says so" {
     assert rules("${SERVED}${handler}") == "unused_user"
     assert rules("${SERVED}${handler.replace("user:", "_user:")}") == ""
     assert rules("${SERVED}${handler.replace("all()", "of(user.id())")}") == ""
+    assert rules("${SERVED}${handler.replace("all()", "of(require_admin(user)?)")}") == ""
+    assert rules("${SERVED}${handler.replace("all()", "all_users()")}") == "unused_user"
 }
 
 test "a renamed field is found, because the document cannot show it" {

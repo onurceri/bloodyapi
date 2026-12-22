@@ -46,18 +46,15 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
     let (method, path) = route_of(sig.name)?
     let has_body = method == "POST" || method == "PUT" || method == "PATCH"
-    // At most one enum says what the caller did wrong; the other two mean the server failed.
-    let declared: Option<std.meta.Def> = .None
+    // Enums say what the caller did wrong; the other two mean the server failed.
+    let declared: Vec<std.meta.Def> = []
     let store: Option<std.meta.Def> = .None
     let down: Option<std.meta.Def> = .None
     for d in sig.fails {
         match std.meta.def_info(s, d).path {
             "sql.Error" => { store = .Some(d) },
             "bloody.Unavailable" => { down = .Some(d) },
-            _ => {
-                if declared is .Some(_) { fail refuse(sig.name, "`${sig.name}` fails with two error enums; give a handler one that lists every answer") }
-                declared = .Some(d)
-            },
+            _ => declared.push(d),
         }
     }
     let b = std.meta.builder(s)
@@ -116,7 +113,8 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         } else {
             for f in fields {
                 let schema = param_schema(s, f.ty, f.refined)?
-                let needed: str = if f.default is std.meta.Default.Required { "true" } else { "false" }
+                let optional = std.meta.instance_item(s, f.ty, "std.Option") is .Some(_)
+                let needed: str = if f.default is std.meta.Default.Required && !optional { "true" } else { "false" }
                 params.push("{\"name\":${json_str(f.name)},\"in\":\"query\",\"required\":${needed},\"schema\":${schema}}")
             }
             let query_of = std.meta.declared_use(s, "bloody.query_of")?
@@ -183,14 +181,14 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
     if access == "user" || store is .Some(_) || down is .Some(_) { common.push("500\tinternal\tthe server could not answer\n") }
     let errors = std.meta.str_lit(mut b, common)
-    if declared is .Some(d) {
+    for d in declared {
         let std.meta.DefShape.Enum { variants, .. } = std.meta.def_info(s, d).shape else {
             fail refuse(sig.name, "`${std.meta.def_info(s, d).name}` must be an enum that derives `bloody.Error`")
         }
         let err = std.meta.named_ty(mut b, d)
         let error_table = std.meta.declared_use(s, "bloody.error_table")?
         let error_at = std.meta.declared_use(s, "bloody.error_at")?
-        errors = quote { std.text.concat($common, $error_table::<$(err)>()) }
+        errors = quote { std.text.concat($errors, $error_table::<$(err)>()) }
         for i in 0..variants.len() {
             let index = std.meta.uint_lit(mut b, i)
             let pat = any_payload(mut b, d, variants[i])

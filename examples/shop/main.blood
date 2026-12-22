@@ -7,6 +7,7 @@ priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys
         Route_for_post_orders(mut call)
         Route_for_get_orders(mut call)
         Route_for_get_orders_by_id(mut call)
+        Route_for_put_stock_by_item(mut call)
         Route_for_get_health(mut call)
     }
 }

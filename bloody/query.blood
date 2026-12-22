@@ -10,7 +10,7 @@ pub struct BadInput {
     pub found: str,
 }
 
-@deriver(derive_query, uses: [query_text, query_number, bad_number, BadInput, query_has])
+@deriver(derive_query, uses: [query_text, query_number, bad_number, BadInput, query_has, query_bool, optional_number, optional_text])
 pub trait Query {
     fn from_query(query: str) -> Self fails { BadInput }
 }
@@ -41,6 +41,23 @@ pub fn query_number(query: str, name: str) -> u64 fails { BadInput } {
     }
     if number > MAX_ID { fail BadInput { field: name.clone(), expected: "a whole number up to ${MAX_ID}", found: text.clone() } }
     number
+}
+
+pub fn query_bool(query: str, name: str) -> bool fails { BadInput } {
+    let text = query_text(query, name)?
+    match text {
+        "true" => true,
+        "false" => false,
+        _ => fail BadInput { field: name.clone(), expected: "`true` or `false`", found: text.clone() },
+    }
+}
+
+pub fn optional_number(query: str, name: str) -> Option<u64> fails { BadInput } {
+    if query_has(query, name) { .Some(query_number(query, name)?) } else { .None }
+}
+
+pub fn optional_text(query: str, name: str) -> Option<str> fails { BadInput } {
+    if query_has(query, name) { .Some(query_text(query, name)?) } else { .None }
 }
 
 pub fn bad_number(name: str, expected: str, found: u64) -> BadInput {
@@ -85,8 +102,16 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             quote { $read_number($query, $key)? }
         } else if std.meta.is_str(s, f.ty) {
             quote { $read_text($query, $key)? }
+        } else if std.meta.ty_node(s, f.ty) is std.meta.TyNode.Bool {
+            let read_bool = s.uses[5]
+            quote { $read_bool($query, $key)? }
+        } else if std.meta.instance_item(s, f.ty, "std.Option") is .Some(inner) {
+            let read = if std.meta.is_u64(s, inner) { s.uses[6] } else if std.meta.is_str(s, inner) { s.uses[7] } else {
+                fail refuse(f.name, "an optional query value is `Option<str>` or `Option<u64>`")
+            }
+            quote { $read($query, $key)? }
         } else {
-            fail refuse(f.name, "`bloody.Query` reads `str` and `u64` fields so far")
+            fail refuse(f.name, "`bloody.Query` reads `str`, `u64`, `bool`, `Option<str>` and `Option<u64>`")
         }
         let filled: std.meta.Expr = match f.default {
             .Required => value,

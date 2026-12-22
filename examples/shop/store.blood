@@ -13,6 +13,7 @@ INSERT INTO stock(item, quantity) VALUES('tea', 1000), ('coffee', 1);
 CREATE TABLE orders(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), item TEXT NOT NULL, quantity INTEGER NOT NULL);
 CREATE INDEX orders_by_user ON orders(user_id, id)",
         },
+        sql.Migration { version: 4, name: "admins", up: "CREATE TABLE admins(user_id INTEGER PRIMARY KEY REFERENCES users(id))" },
     ]
 }
 
@@ -42,8 +43,8 @@ pub layer SqlOrders: Orders needs { sql.Db } {
         }
         row.order()?
     }
-    fn list(user: u64, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error } {
-        let rows = sql"SELECT id, item, quantity FROM orders WHERE user_id = $user AND id > ${page.after} ORDER BY id LIMIT ${page.limit()}".query_as<OrderRow>()?
+    fn list(user: u64, filter: OrderFilter, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error } {
+        let rows = sql"SELECT id, item, quantity FROM orders WHERE user_id = $user AND (${filter.item} IS NULL OR item = ${filter.item}) AND id > ${page.after} ORDER BY id LIMIT ${page.limit()}".query_as<OrderRow>()?
         let orders: Vec<Order> = []
         for row in rows { orders.push(row.order()?) }
         bloody.Items.of(move orders, page, |o| o.id)

@@ -60,8 +60,8 @@ priv fn audit(files: Vec<Source>) -> Vec<Finding> {
             out.push(h.finding("repeatable_post", "a repeated `${h.name}` does its work twice; take `_once: bloody.Once`, or write `// repeats: <why that is fine>` above it"))
         }
         if signed_in && user_name(h.signature) is .Some(user) {
-            if !user.starts_with("_") && !h.body.contains("${user}.id()") {
-                out.push(h.finding("unused_user", "`${h.name}` never uses `${user}.id()`, so any signed-in user gets the same rows; put the owner in the query, or name it `_${user}` if that is meant"))
+            if !user.starts_with("_") && !mentions(h.body, user) {
+                out.push(h.finding("unused_user", "`${h.name}` never uses `${user}`, so any signed-in user gets the same rows; put the owner in the query, or name it `_${user}` if that is meant"))
             }
         }
     }
@@ -94,6 +94,23 @@ priv fn find_handlers(f: Source, mut out: Vec<Handler>) {
         }
         out.push(Handler { name, file: f.file.clone(), line: start + 1, signature, body, excused })
     }
+}
+
+/// Whether `name` stands in `body` as a whole word.
+priv fn mentions(body: str, name: str) -> bool {
+    let parts = body.split(name)
+    for i in 1..parts.len() {
+        let before = parts[i - 1]
+        let after = parts[i]
+        let opens = before.len() == 0 || !in_word(before.byte(before.len() - 1))
+        let closes = after.len() == 0 || !in_word(after.byte(0))
+        if opens && closes { return true }
+    }
+    false
+}
+
+priv fn in_word(c: u8) -> bool {
+    c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
 
 /// The name of the `bloody.CurrentUser` parameter.

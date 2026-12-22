@@ -348,3 +348,55 @@ test "a number no database can store is bad input" {
         }
     }
 }
+
+test "only an admin sets stock" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { Shop } {
+            provide { bloody.App("Shop", "0.1.0") } {
+                let ada = sign_up("ada@example.com")
+                assert ask(.Put, "/stock/tea", "", "{\"quantity\":5}").status == 401
+                let refused = ask(.Put, "/stock/tea", ada, "{\"quantity\":5}")
+                assert refused.status == 403
+                assert text(refused).contains("not_admin")
+                assert sql"SELECT quantity FROM stock WHERE item = 'tea'".scalar<i64>()? == 1000
+                sql.exec_script("INSERT INTO admins(user_id) VALUES(1)")?
+                assert ask(.Put, "/stock/tea", ada, "{\"quantity\":5}").status == 204
+                assert sql"SELECT quantity FROM stock WHERE item = 'tea'".scalar<i64>()? == 5
+                assert text(ask(.Put, "/stock/milk", ada, "{\"quantity\":5}")).contains("no_such_item")
+                let document = text(ask(.Get, "/openapi.json"))
+                assert document.contains("not_admin") && document.contains("no_such_item")
+            }
+        }
+    }
+}
+
+test "an optional filter narrows a list or stays out of it" {
+    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+        provide { Shop } {
+            provide { bloody.App("Shop", "0.1.0") } {
+                let ada = sign_up("ada@example.com")
+                assert buy(ada, "k1", "tea", 1).status == 201
+                assert buy(ada, "k2", "coffee", 1).status == 201
+                let tea = text(ask(.Get, "/orders?item=tea", ada))
+                assert tea.contains("tea") && !tea.contains("coffee")
+                let all = text(ask(.Get, "/orders", ada))
+                assert all.contains("tea") && all.contains("coffee")
+            }
+        }
+    }
+}
+
+@derive(Copy, bloody.Query, Show)
+struct Flags { open: bool, late: bool = false, after: Option<u64> }
+
+fn flags(query: str) -> str {
+    try { std.text.show(bloody.Query.from_query<Flags>(query)?) } catch { bloody.BadInput { field, expected, .. } => "${field}: ${expected}" }
+}
+
+test "flags and optional numbers are read strictly" {
+    assert flags("open=true") == "Flags { open: true, late: false, after: Option.None }"
+    assert flags("open=false&late=true&after=7") == "Flags { open: false, late: true, after: Option.Some { value: 7 } }"
+    assert flags("open=1") == "open: `true` or `false`"
+    assert flags("open=true&after=x") == "after: a whole number"
+    assert flags("") == "open: a value"
+}

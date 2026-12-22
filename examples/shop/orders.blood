@@ -28,7 +28,7 @@ pub enum OrderError {
 pub service Orders {
     fn place(user: u64, order: NewOrder) -> Order fails { OrderError, sql.Error }
     fn find(user: u64, id: u64) -> Order fails { OrderError, sql.Error }
-    fn list(user: u64, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error }
+    fn list(user: u64, filter: OrderFilter, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error }
 }
 
 /// Place an order
@@ -43,10 +43,14 @@ pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orde
     Orders.find(user.id(), id)?
 }
 
+/// `?item=tea` keeps only orders of tea.
+@derive(bloody.Query)
+pub struct OrderFilter { pub item: Option<str> }
+
 /// List your orders
 @derive(bloody.Route)
-pub fn get_orders(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Order> needs { Orders } fails { sql.Error } {
-    Orders.list(user.id(), page)?
+pub fn get_orders(user: bloody.CurrentUser, filter: OrderFilter, page: bloody.Page) -> bloody.Items<Order> needs { Orders } fails { sql.Error } {
+    Orders.list(user.id(), filter, page)?
 }
 
 /// Tell whether the service is up
