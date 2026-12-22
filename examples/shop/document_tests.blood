@@ -1,0 +1,29 @@
+/// The document stays valid and true where a signature is awkward.
+namespace shop
+
+type Rating = u64 where self == 0 || 3 <= self && self <= 5
+
+@derive(Copy, bloody.Query)
+struct Rated { rating: Rating }
+
+/// Read	a "rating"
+@derive(bloody.Route)
+fn get_rating(_access: bloody.Public, q: Rated) -> u64 { q.rating }
+
+layer Ratings: bloody.Api {
+    fn routes(mut call: bloody.Call) { Route_for_get_rating(mut call) }
+}
+
+test "a tab is escaped, and an either-or rule claims no bounds" {
+    provide { std.sys.Stdio.Capture } {
+        provide { Ratings } {
+            provide { bloody.App("Ratings", "0.1.0") } {
+                assert http.call(.Get, "/rating?rating=0", "", "").status == 200
+                assert http.call(.Get, "/rating?rating=2", "", "").status == 422
+                let document = text(http.call(.Get, "/openapi.json", "", ""))
+                assert document.contains("Read\\ta \\\"rating\\\"")
+                assert document.contains("x-rule") && !document.contains("\"minimum\":3") && !document.contains("maximum")
+            }
+        }
+    }
+}

@@ -60,6 +60,9 @@ priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fai
             "{\"type\":\"object\",\"properties\":{${std.text.join(props, ",")}},\"required\":[${std.text.join(required, ",")}]}"
         },
         std.meta.DefShape.Enum { variants, .. } => {
+            for v in variants {
+                if v.fields.len() > 0 { fail refuse("", "`${info.path}.${v.name}` carries values, which the document cannot describe yet; use a struct, or an enum of plain names") }
+            }
             let names = [json_str(v.name) for v in variants]
             "{\"type\":\"string\",\"enum\":[${std.text.join(names, ",")}]}"
         },
@@ -75,7 +78,9 @@ priv fn refined_schema(s: std.meta.Schema, r: std.meta.Refined, depth: u64) -> s
     let kind: str = if base.contains("\"integer\"") { "integer" } else if base.contains("\"number\"") { "number" } else if base.contains("\"string\"") { "string" } else { return base }
     let out = "{\"type\":\"${kind}\""
     let has_min = false
-    for part in r.rule.split("&&") {
+    // Either side of an `||` may hold, so neither is a bound; `x-rule` still shows the rule.
+    let parts: Vec<str> = if r.rule.contains("||") { [] } else { [p.clone() for p in r.rule.split("&&")] }
+    for part in parts {
         let words = part.trim().split(" ")
         if words.len() != 3 { continue }
         if kind == "string" {
