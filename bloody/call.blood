@@ -1,0 +1,130 @@
+/// One pass over an app's routes. The first pass lists them; a request's pass runs the one the
+/// router matched. The generated `Route_for_*` functions call everything here.
+namespace bloody
+
+/// An app: its routes, in one list.
+pub service Api {
+    fn routes(mut call: Call)
+}
+
+/// Finds who holds a session token. The app decides where sessions live.
+pub service Sessions {
+    fn user_of(token: str) -> Option<u64>
+}
+
+/// One documented endpoint.
+pub struct Endpoint {
+    pub method: str,
+    pub path: str,
+    /// Its OpenAPI operation object, as JSON.
+    pub operation: str,
+}
+
+pub struct Call {
+    priv request: Option<http.Request>,
+    priv wanted: u32,
+    priv at: u32,
+    priv endpoints: Vec<Endpoint>,
+    priv reply: Option<http.Response>,
+}
+
+/// The app's endpoints, in the order it lists them.
+pub fn endpoints() -> Vec<Endpoint> needs { Api } {
+    let call = Call { request: .None, wanted: 0, at: 0, endpoints: [], reply: .None }
+    Api.routes(mut call)
+    let Call { endpoints, .. } = move call
+    endpoints
+}
+
+priv fn run(mut req: http.Request) -> http.Response needs { Api } {
+    let owned = http.Request {
+        head: req.head, body_span: req.body_span, trailers: req.trailers, params: req.params,
+        param_count: req.param_count, route_id: req.route_id, match_status: req.match_status,
+        rx: std.mem.replace(mut req.rx, move std.bytes.Bytes.with_capacity(0)),
+    }
+    let call = Call { request: .Some(move owned), wanted: req.route_id, at: 0, endpoints: [], reply: .None }
+    Api.routes(mut call)
+    let Call { request, reply, .. } = move call
+    if move request is .Some(r) { req.rx = http.Request.into_rx(move r) }
+    match move reply {
+        .Some(r) => r,
+        .None => problem(404, "not_found", "no such endpoint"),
+    }
+}
+
+pub fn listing(call: Call) -> bool { call.request is .None }
+
+/// Whether the route now being visited is the one the router matched.
+pub fn turn(mut call: Call) -> bool {
+    let mine = call.at == call.wanted
+    call.at += 1
+    mine
+}
+
+pub fn answer(mut call: Call, move reply: http.Response) { call.reply = .Some(move reply) }
+
+pub fn anyone() -> Public { Public {} }
+
+pub fn current_user(call: Call) -> CurrentUser needs { Sessions } fails { http.Answered } {
+    if token_of(call) is .Some(token) && Sessions.user_of(token) is .Some(id) {
+        return CurrentUser { id }
+    }
+    let reply = problem(401, "unauthenticated", "sign in and send your session token")
+    fail http.Answered { answer: reply.with_header("WWW-Authenticate", "Bearer") }
+}
+
+priv fn token_of(call: Call) -> Option<str> {
+    let .Some(req) = call.request else { return .None }
+    if req.bearer() is .Some(token) { return .Some(token) }
+    http.cookie_str_opt(req.wire(), req.rx.view_of(), "session")
+}
+
+pub fn body_of<T: std.Json>(call: Call) -> T fails { http.Answered } {
+    let .Some(req) = call.request else { fail http.Answered { answer: http.Response.status(500) } }
+    try {
+        std.json.decode_bytes<T>(req.body_bytes())?
+    } catch {
+        std.json.Bad { at, field, expected, .. } => fail http.Answered {
+            answer: match field {
+                .Some(name) => problem(422, "bad_input", "${name}: expected ${expected}"),
+                .None => problem(422, "bad_input", "body: expected ${expected} at byte ${at}"),
+            },
+        },
+    }
+}
+
+pub fn query_of<T: Query>(call: Call) -> T fails { http.Answered } {
+    let .Some(req) = call.request else { fail http.Answered { answer: http.Response.status(500) } }
+    let text: str = std.bytes.to_str(req.query()) ?? ""
+    try {
+        bloody.Query.from_query(text)?
+    } catch {
+        BadInput { field, expected, found } => fail http.Answered { answer: bad_input(field, expected, found) },
+    }
+}
+
+pub fn path_text(call: Call, slot: u64, name: str) -> str fails { http.Answered } {
+    if call.request is .Some(req) && req.param(slot) is .Some(text) { return text }
+    fail http.Answered { answer: bad_input(name, "UTF-8 text", "malformed text") }
+}
+
+pub fn path_number(call: Call, slot: u64, name: str) -> u64 fails { http.Answered } {
+    let text = path_text(call, slot, name)?
+    try {
+        std.num.parse_u64(text)?
+    } catch {
+        std.Malformed { .. } | std.Overflow => fail http.Answered { answer: bad_input(name, "a whole number", text) },
+    }
+}
+
+pub fn path_refined(name: str, expected: str, found: u64) -> http.Answered {
+    http.Answered { answer: bad_input(name, expected, "${found}") }
+}
+
+pub fn bad_input(field: str, expected: str, found: str) -> http.Response {
+    problem(422, "bad_input", "${field}: expected ${expected}, found ${found}")
+}
+
+pub fn ok<T: std.Json>(value: T) -> http.Response { http.Response.json(200, value) }
+pub fn created<T: std.Json>(value: T) -> http.Response { http.Response.json(201, value) }
+pub fn no_content() -> http.Response { http.Response.no_content() }

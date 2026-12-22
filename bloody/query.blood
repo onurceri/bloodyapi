@@ -1,0 +1,85 @@
+/// `@derive(bloody.Query)` reads a struct from a URL query string and checks every refined
+/// field against its own rule, so a bad value never reaches the handler.
+namespace bloody
+
+/// A value the caller sent that does not fit the declared type. It answers `422`.
+@derive(std.Json, Eq, Show)
+pub struct BadInput {
+    pub field: str,
+    pub expected: str,
+    pub found: str,
+}
+
+@deriver(derive_query, uses: [query_text, query_number, bad_number, BadInput])
+pub trait Query {
+    fn from_query(query: str) -> Self fails { BadInput }
+}
+
+pub fn query_text(query: str, name: str) -> str fails { BadInput } {
+    try {
+        std.url.query_param(query, name)?
+    } catch {
+        std.NotFound {} => fail BadInput { field: name.clone(), expected: "a value", found: "nothing" },
+        std.Malformed { .. } => fail BadInput { field: name.clone(), expected: "percent-encoded UTF-8", found: "malformed text" },
+    }
+}
+
+pub fn query_number(query: str, name: str) -> u64 fails { BadInput } {
+    let text = query_text(query, name)?
+    try {
+        std.num.parse_u64(text)?
+    } catch {
+        std.Malformed { .. } => fail BadInput { field: name.clone(), expected: "a whole number", found: text.clone() },
+        std.Overflow => fail BadInput { field: name.clone(), expected: "a smaller whole number", found: text.clone() },
+    }
+}
+
+pub fn bad_number(name: str, expected: str, found: u64) -> BadInput {
+    BadInput { field: name.clone(), expected: expected.clone(), found: "${found}" }
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_query(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        query_plan(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}
+
+priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Struct { fields, .. } = info.shape else {
+        fail refuse("", "`bloody.Query` goes on a struct; `${info.name}` is not one")
+    }
+    let read_text = s.uses[0]
+    let read_number = s.uses[1]
+    let bad = s.uses[2]
+    let b = std.meta.builder(s)
+    let query = std.meta.param(mut b, 0u32)
+    let inits: Vec<std.meta.FieldInit> = []
+    for f in fields {
+        let key = std.meta.str_lit(mut b, f.name)
+        let value: std.meta.Expr = if f.refined is .Some(r) {
+            if !std.meta.is_u64(s, r.base) { fail refuse(f.name, "`bloody.Query` reads refined `u64` fields so far; `${f.name}` has another base") }
+            let std.meta.TyNode.Named { def, .. } = std.meta.ty_node(s, f.ty) else {
+                fail refuse(f.name, "`${f.name}` has a rule but no named type")
+            }
+            let raw = "raw_${f.name}"
+            let read = quote { $read_number($query, $key)? }
+            let here = std.meta.local(mut b, raw)
+            let what = std.meta.str_lit(mut b, std.meta.refined_what(r))
+            let broken = quote { fail $bad($key, $what, $here) }
+            std.meta.refine_guard(mut b, raw, def, r, read, broken)
+        } else if std.meta.is_u64(s, f.ty) {
+            quote { $read_number($query, $key)? }
+        } else if std.meta.is_str(s, f.ty) {
+            quote { $read_text($query, $key)? }
+        } else {
+            fail refuse(f.name, "`bloody.Query` reads `str` and `u64` fields so far")
+        }
+        inits.push(std.meta.FieldInit { name: f.name.clone(), value })
+    }
+    let made = std.meta.quote_record(mut b, s.target, inits)
+    std.meta.emit_one(b, "from_query", std.meta.OverflowMode.Default, made)
+}

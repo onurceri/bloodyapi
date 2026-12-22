@@ -1,0 +1,63 @@
+/// The OpenAPI 3.1 document and the page that shows it, both read from the app's routes.
+namespace bloody
+
+priv const PROBLEM_REF: str = "{\"application/problem+json\":{\"schema\":{\"$$ref\":\"#/components/schemas/Problem\"}}}"
+priv const PROBLEM_SCHEMA: str = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"code\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"title\",\"status\",\"code\",\"detail\"]}"
+
+/// Adds one endpoint to a listing pass. `head` is its operation object, still open.
+pub fn list(mut call: Call, method: str, path: str, access: str, checks_input: bool, head: str, status: u64, result: str, errors: str) {
+    let rows: Vec<str> = []
+    if access == "user" { rows.push("401\tunauthenticated\tno valid session") }
+    if checks_input { rows.push("422\tbad_input\tan input breaks its rule") }
+    for line in errors.split("\n") {
+        if line != "" { rows.push(line.clone()) }
+    }
+    let operation = head.clone()
+    if access == "user" { operation.push(",\"security\":[{\"session\":[]}]") }
+    operation.push(",\"responses\":{\"${status}\":{\"description\":\"Success\"")
+    if result != "" { operation.push(",\"content\":{\"application/json\":{\"schema\":${result}}}") }
+    operation.push("}")
+    // Errors that share a status share one entry, as OpenAPI keys answers by status.
+    let done: Vec<str> = []
+    for row in rows {
+        let code = row.split("\t")[0].clone()
+        if done.contains(code) { continue }
+        let lines: Vec<str> = []
+        for other in rows {
+            let cells = other.split("\t")
+            if cells[0] == code { lines.push("`${cells[1]}`: ${cells[2]}") }
+        }
+        operation.push(",\"${code}\":{\"description\":${json_str(std.text.join(lines, "\n\n"))},\"content\":${PROBLEM_REF}}")
+        done.push(code)
+    }
+    operation.push("}}")
+    call.endpoints.push(Endpoint { method: method.clone(), path: path.clone(), operation })
+}
+
+/// The app's OpenAPI 3.1 document.
+pub fn openapi(title: str, version: str) -> str needs { Api } {
+    let all = endpoints()
+    let paths: Vec<str> = []
+    let done: Vec<str> = []
+    for e in all {
+        if done.contains(e.path) { continue }
+        let ops: Vec<str> = []
+        for other in all {
+            if other.path == e.path { ops.push("${json_str(std.text.ascii_lower_str(other.method))}:${other.operation}") }
+        }
+        paths.push("${json_str(e.path)}:{${std.text.join(ops, ",")}}")
+        done.push(e.path.clone())
+    }
+    "{\"openapi\":\"3.1.0\",\"info\":{\"title\":${json_str(title)},\"version\":${json_str(version)}},\"paths\":{${std.text.join(paths, ",")}},\"components\":{\"schemas\":{\"Problem\":${PROBLEM_SCHEMA}},\"securitySchemes\":{\"session\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}"
+}
+
+/// Swagger UI over `/openapi.json`. The assets come from a CDN, pinned by version and hash.
+priv fn docs_page(title: str) -> str {
+    let name = title.replace("&", "&amp;").replace("<", "&lt;")
+    let page: str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>"
+    page.push(name)
+    page.push("</title><link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css\" integrity=\"sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc\" crossorigin=\"anonymous\"></head><body><div id=\"docs\"></div>")
+    page.push("<script src=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js\" integrity=\"sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+\" crossorigin=\"anonymous\"></script>")
+    page.push("<script>SwaggerUIBundle({ url: '/openapi.json', dom_id: '#docs' })</script></body></html>")
+    page
+}

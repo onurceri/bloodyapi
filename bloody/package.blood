@@ -1,0 +1,9 @@
+/// `bloody`: an API framework for Blood. A handler's signature is its contract: the route,
+/// the access rule, the input checks, the error answers and the OpenAPI document come from it.
+Package {
+    name: "bloody"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

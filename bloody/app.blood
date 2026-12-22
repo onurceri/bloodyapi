@@ -1,0 +1,32 @@
+/// Serves an [[Api]] over HTTP, with its document at `/openapi.json` and its page at `/docs`.
+namespace bloody
+
+priv const OPENAPI_ID: u32 = 4000000
+priv const DOCS_ID: u32 = 4000001
+
+/// Turns the provided [[Api]] into an `http.App`.
+pub layer App(title: str, version: str): http.App needs { Api } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        let all = endpoints()
+        for i in 0..all.len() {
+            b.add(method_of(all[i].method), all[i].path, i.to_u32())?
+        }
+        b.add(.Get, "/openapi.json", OPENAPI_ID)?
+        b.add(.Get, "/docs", DOCS_ID)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.match_status == 405 {
+            return problem(405, "method_not_allowed", "this path answers ${req.allow}").with_header("Allow", req.allow)
+        }
+        if req.match_status == 404 { return problem(404, "not_found", "no such endpoint") }
+        if req.route_id == OPENAPI_ID {
+            return http.Response.text(200, move openapi(title, version)).with_content_type("application/json")
+        }
+        if req.route_id == DOCS_ID { return http.Response.text(200, move docs_page(title)).with_content_type("text/html; charset=utf-8") }
+        run(mut req)
+    }
+}
+
+priv fn method_of(name: str) -> http.Method {
+    match name { "POST" => .Post, "PUT" => .Put, "PATCH" => .Patch, "DELETE" => .Delete, _ => .Get }
+}

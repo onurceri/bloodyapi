@@ -1,0 +1,258 @@
+/// `@derive(bloody.Route)` reads a handler's signature and writes `Route_for_<name>`: the
+/// endpoint's documentation and the code that checks its inputs, calls it and answers.
+/// A handler that does not state its access is refused.
+namespace bloody
+
+/// The signed-in user. A handler that takes one requires a session. Only `bloody` makes one,
+/// from a session it has looked up.
+@derive(Copy, Eq, Show)
+pub struct CurrentUser {
+    priv id: u64,
+}
+
+pub fn CurrentUser.id(u: CurrentUser) -> u64 { u.id }
+
+/// States that anyone may call the handler.
+@derive(Copy, Eq, Show)
+pub struct Public {}
+
+/// Derive on a handler named `<method>_<segments>`: `post_orders`, `get_orders_by_id`.
+@deriver(derive_route, uses: [
+    Call, http.Answered, http.Response,
+    listing, list, turn, answer, current_user, anyone, body_of, query_of, path_text, path_number, path_refined,
+    created, ok, no_content, error_table, error_response,
+])
+pub trait Route {
+    fn route(mut call: Call)
+}
+
+@budget(max_steps: 8000000)
+pub fn derive_route(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        route_plan(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}
+
+priv fn refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let std.meta.DefShape.Fn { sig, doc } = info.shape else {
+        fail refuse("", "`bloody.Route` goes on a handler function; `${info.name}` is not one")
+    }
+    let (method, path) = route_of(sig.name)?
+    let has_body = method == "POST" || method == "PUT" || method == "PATCH"
+    if sig.fails.len() > 1 {
+        fail refuse(sig.name, "`${sig.name}` fails with ${sig.fails.len()} error types; give a handler one error enum that lists every answer")
+    }
+    let b = std.meta.builder(s)
+    let call = std.meta.param(mut b, 0u32)
+    let access: str = ""
+    let body_schema: str = ""
+    let in_path: u64 = 0
+    let params: Vec<str> = []
+    let args: Vec<std.meta.CallArg> = []
+    let guard = std.meta.unit(mut b)
+    let guard_ty = sig.return_type
+    for p in sig.params {
+        let ty_path = named_path(s, p.ty)
+        if ty_path == "bloody.CurrentUser" || ty_path == "bloody.Public" {
+            guard_ty = p.ty
+            if access != "" { fail refuse(p.name, "`${sig.name}` states its access twice; keep one of `CurrentUser` and `Public`") }
+            if ty_path == "bloody.Public" {
+                access = "public"
+                let anyone = std.meta.declared_use(s, "bloody.anyone")?
+                guard = quote { $anyone() }
+            } else {
+                access = "user"
+                let current_user = std.meta.declared_use(s, "bloody.current_user")?
+                guard = quote { $current_user($call)? }
+            }
+            args.push(std.meta.read_arg(std.meta.local(mut b, "bloody_access")))
+            continue
+        }
+        let key = std.meta.str_lit(mut b, p.name)
+        if path.contains("{${p.name}}") {
+            let slot = std.meta.uint_lit(mut b, slot_of(path, p.name))
+            let schema = field_schema(s, p.ty, p.refined, 0u64)?
+            params.push("{\"name\":${json_str(p.name)},\"in\":\"path\",\"required\":true,\"schema\":${schema}}")
+            in_path += 1
+            args.push(std.meta.read_arg(path_value(s, mut b, call, slot, key, p)?))
+            continue
+        }
+        let ty = p.ty
+        let std.meta.DefShape.Struct { fields, .. } = shape_of(s, ty) else {
+            fail refuse(p.name, "`${p.name}` is not in the path `${path}`. Put query values in a struct that derives `bloody.Query`, and a body in a struct that derives `std.Json`")
+        }
+        if has_body {
+            if body_schema != "" { fail refuse(p.name, "`${sig.name}` takes two bodies; join them in one struct") }
+            body_schema = field_schema(s, ty, .None, 0u64)?
+            let body_of = std.meta.declared_use(s, "bloody.body_of")?
+            args.push(std.meta.read_arg(quote { $body_of::<$(ty)>($call)? }))
+        } else {
+            for f in fields {
+                let schema = field_schema(s, f.ty, f.refined, 0u64)?
+                params.push("{\"name\":${json_str(f.name)},\"in\":\"query\",\"required\":true,\"schema\":${schema}}")
+            }
+            let query_of = std.meta.declared_use(s, "bloody.query_of")?
+            args.push(std.meta.read_arg(quote { $query_of::<$(ty)>($call)? }))
+        }
+    }
+    if access == "" {
+        fail refuse(sig.name, "`${sig.name}` does not state who may call it. Add `user: bloody.CurrentUser` to require a session, or `_access: bloody.Public` to let anyone call it")
+    }
+    if in_path != path.split("{").len() - 1 {
+        fail refuse(sig.name, "`${path}` names a value that `${sig.name}` does not take; add a parameter with the same name")
+    }
+
+    let returns_nothing = std.meta.ty_node(s, sig.return_type) is std.meta.TyNode.Unit
+    let status: u64 = if returns_nothing { 204 } else if method == "POST" { 201 } else { 200 }
+    let result: str = if returns_nothing { "" } else { field_schema(s, sig.return_type, .None, 0u64)? }
+    let needs = [json_str(std.meta.def_info(s, d).path) for d in sig.needs]
+    let uses = ["`${std.meta.def_info(s, d).path}`" for d in sig.needs]
+    let about: str = if uses.len() == 0 { "Touches no service." } else { "Uses ${std.text.join(uses, ", ")}." }
+    let head = "{\"operationId\":${json_str(sig.name)},\"tags\":[${json_str(path.split("/")[1])}],\"summary\":${json_str(doc)},\"description\":${json_str(about)},\"x-needs\":[${std.text.join(needs, ",")}],\"parameters\":[${std.text.join(params, ",")}]"
+    if body_schema != "" {
+        head.push(",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":${body_schema}}}}")
+    }
+
+    // One answer per request: the access check first, then the inputs, then the handler.
+    let target = s.target
+    let run = quote { $target(..$args) }
+    if sig.fails.len() == 1 { run = quote { $run? } }
+    let ret = sig.return_type
+    let success = if returns_nothing {
+        let no_content = std.meta.declared_use(s, "bloody.no_content")?
+        quote { $run; $no_content() }
+    } else {
+        let send = std.meta.declared_use(s, if status == 201 { "bloody.created" } else { "bloody.ok" })?
+        quote { let bloody_reply: $(ret) = $run; $send::<$(ret)>(bloody_reply) }
+    }
+    success = std.meta.seq(mut b, [std.meta.Step.Let { name: "bloody_access", ty: guard_ty, value: guard }], success)
+    let answered = std.meta.declared_use(s, "http.Answered")?
+    let arms: Vec<std.meta.MatchArm> = []
+    let may_answer = access == "user" || in_path > 0 || sig.params.len() > 1
+    if may_answer {
+        let bind = std.meta.push_pat(mut b, std.meta.PatNode.Bind { name: "bloody_answer" })
+        let pat = std.meta.push_pat(mut b, std.meta.PatNode.Struct { ty: answered, fields: [std.meta.PatField { name: "answer", pat: bind }] })
+        let value = std.meta.local(mut b, "bloody_answer")
+        arms.push(std.meta.arm(mut b, pat, value))
+    }
+    let table = std.meta.str_lit(mut b, "")
+    if sig.fails.len() == 1 {
+        let err = std.meta.named_ty(mut b, sig.fails[0])
+        let error_table = std.meta.declared_use(s, "bloody.error_table")?
+        let error_response = std.meta.declared_use(s, "bloody.error_response")?
+        table = quote { $error_table::<$(err)>() }
+        let pat = std.meta.push_pat(mut b, std.meta.PatNode.Bind { name: "bloody_error" })
+        let value = std.meta.local(mut b, "bloody_error")
+        arms.push(std.meta.arm(mut b, pat, quote { $error_response::<$(err)>($value) }))
+    }
+    let reply = if arms.len() == 0 { success } else {
+        std.meta.push_expr(mut b, std.meta.ExprNode.Try { body: success, arms, pass_on: false })
+    }
+
+    let response_ty = std.meta.named_ty(mut b, std.meta.declared_use(s, "http.Response")?)
+    let answer = std.meta.declared_use(s, "bloody.answer")?
+    let out = std.meta.local(mut b, "bloody_out")
+    let send_reply = std.meta.seq(
+        mut b,
+        [std.meta.Step.Let { name: "bloody_out", ty: response_ty, value: reply }],
+        quote { $answer(mut $call, move $out) },
+    )
+    let checks_input = in_path > 0 || sig.params.len() > 1
+    let listing = std.meta.declared_use(s, "bloody.listing")?
+    let list = std.meta.declared_use(s, "bloody.list")?
+    let turn = std.meta.declared_use(s, "bloody.turn")?
+    let status_lit = std.meta.uint_lit(mut b, status)
+    let body = quote {
+        if $listing($call) {
+            $list(mut $call, $method, $path, $access, $checks_input, $head, $status_lit, $result, $table)
+        } else {
+            if $turn(mut $call) { $send_reply } else { () }
+        }
+    }
+    let call_t = std.meta.named_ty(mut b, std.meta.declared_use(s, "bloody.Call")?)
+    let unit_t = std.meta.push_ty(mut b, std.meta.TyNode.Unit)
+    std.meta.define(b, [std.meta.ParamSig { name: "call", ty: call_t, convention: .Inout, attrs: [], refined: .None }], unit_t, body)
+}
+
+/// Reads one `{name}` of the path as the parameter's type.
+priv fn path_value(s: std.meta.Schema, mut b: std.meta.Builder, call: std.meta.Expr, slot: std.meta.Expr, key: std.meta.Expr, p: std.meta.ParamSig) -> std.meta.Expr fails { std.meta.Refused } {
+    let read_number = std.meta.declared_use(s, "bloody.path_number")?
+    if p.refined is .Some(r) {
+        let std.meta.TyNode.Named { def, .. } = std.meta.ty_node(s, p.ty) else {
+            fail refuse(p.name, "`${p.name}` has a rule but no named type")
+        }
+        if !std.meta.is_u64(s, r.base) { fail refuse(p.name, "a path value is `str`, `u64` or a refined `u64` so far") }
+        let raw = "raw_${p.name}"
+        let read = quote { $read_number($call, $slot, $key)? }
+        let here = std.meta.local(mut b, raw)
+        let what = std.meta.str_lit(mut b, std.meta.refined_what(r))
+        let bad = std.meta.declared_use(s, "bloody.path_refined")?
+        let broken = quote { fail $bad($key, $what, $here) }
+        return std.meta.refine_guard(mut b, raw, def, r, read, broken)
+    }
+    if std.meta.is_u64(s, p.ty) { return quote { $read_number($call, $slot, $key)? } }
+    if std.meta.is_str(s, p.ty) {
+        let read_text = std.meta.declared_use(s, "bloody.path_text")?
+        return quote { $read_text($call, $slot, $key)? }
+    }
+    fail refuse(p.name, "a path value is `str`, `u64` or a refined `u64` so far")
+}
+
+priv fn shape_of(s: std.meta.Schema, ty: std.meta.Ty) -> std.meta.DefShape {
+    match std.meta.ty_node(s, ty) {
+        std.meta.TyNode.View { elem } => shape_of(s, elem),
+        std.meta.TyNode.Named { def, .. } => std.meta.def_info(s, def).shape,
+        _ => std.meta.DefShape.Other,
+    }
+}
+
+/// The position of `{name}` among the path's values.
+priv fn slot_of(path: str, name: str) -> u64 {
+    let parts = path.split("{")
+    for i in 1..parts.len() {
+        if parts[i].starts_with("${name}}") { return i - 1 }
+    }
+    0
+}
+
+/// `get_orders_by_id` answers `GET /orders/{id}`.
+priv fn route_of(name: str) -> (str, str) fails { std.meta.Refused } {
+    let parts = name.split("_")
+    let method: str = match parts[0] {
+        "get" => "GET", "post" => "POST", "put" => "PUT", "patch" => "PATCH", "delete" => "DELETE",
+        _ => fail refuse(name, "`${name}` must start with its method: `get_`, `post_`, `put_`, `patch_` or `delete_`"),
+    }
+    let path: str = ""
+    let i: u64 = 1
+    while i < parts.len() {
+        if parts[i] == "by" && i + 1 < parts.len() {
+            i += 1
+            path.push("/{${parts[i]}}")
+        } else {
+            path.push("/${parts[i]}")
+        }
+        i += 1
+    }
+    if path == "" { fail refuse(name, "`${name}` needs a path after its method, such as `get_orders`") }
+    (method, path)
+}
+
+priv fn named_path(s: std.meta.Schema, ty: std.meta.Ty) -> str {
+    match std.meta.ty_node(s, ty) {
+        std.meta.TyNode.View { elem } => named_path(s, elem),
+        std.meta.TyNode.Named { def, .. } => std.meta.def_info(s, def).path,
+        _ => "",
+    }
+}
+
+priv fn json_str(text: str) -> str {
+    let safe = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+    "\"${safe}\""
+}

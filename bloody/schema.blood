@@ -1,0 +1,105 @@
+/// JSON Schema for the types a handler reads and returns. Refined types carry their rule.
+namespace bloody
+
+priv const MAX_DEPTH: u64 = 16
+
+priv fn field_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.meta.Refined>, depth: u64) -> str fails { std.meta.Refused } {
+    if depth > MAX_DEPTH { fail refuse("", "a type nests deeper than ${MAX_DEPTH} levels") }
+    if refined is .Some(r) {
+        return refined_schema(s, r, depth)?
+    }
+    if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) {
+        let schema = field_schema(s, inner, .None, depth + 1)?
+        return "{\"anyOf\":[${schema},{\"type\":\"null\"}]}"
+    }
+    if std.meta.instance_item(s, ty, "std.Vec") is .Some(inner) {
+        let schema = field_schema(s, inner, .None, depth + 1)?
+        return "{\"type\":\"array\",\"items\":${schema}}"
+    }
+    match std.meta.ty_node(s, ty) {
+        std.meta.TyNode.Unit => "{\"type\":\"null\"}",
+        std.meta.TyNode.Bool => "{\"type\":\"boolean\"}",
+        std.meta.TyNode.Str => "{\"type\":\"string\"}",
+        std.meta.TyNode.Scalar { kind } => match kind {
+            .F16 | .F32 | .F64 => "{\"type\":\"number\"}",
+            .U8 | .U16 | .U32 | .U64 => "{\"type\":\"integer\",\"minimum\":0}",
+            .Bool => "{\"type\":\"boolean\"}",
+            _ => "{\"type\":\"integer\"}",
+        },
+        std.meta.TyNode.View { elem } => field_schema(s, elem, .None, depth + 1)?,
+        std.meta.TyNode.Named { def, .. } => def_schema(s, def, depth)?,
+        _ => fail refuse("", "this type has no JSON form"),
+    }
+}
+
+priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, def)
+    match info.shape {
+        std.meta.DefShape.Refined { refined } => refined_schema(s, refined, depth)?,
+        std.meta.DefShape.Struct { fields, .. } => {
+            let props: Vec<str> = []
+            let required: Vec<str> = []
+            for f in fields {
+                let schema = field_schema(s, f.ty, f.refined, depth + 1)?
+                props.push("${json_str(f.name)}:${schema}")
+                if f.default is std.meta.Default.Required && std.meta.instance_item(s, f.ty, "std.Option") is .None {
+                    required.push(json_str(f.name))
+                }
+            }
+            "{\"type\":\"object\",\"properties\":{${std.text.join(props, ",")}},\"required\":[${std.text.join(required, ",")}]}"
+        },
+        std.meta.DefShape.Enum { variants, .. } => {
+            let names = [json_str(v.name) for v in variants]
+            "{\"type\":\"string\",\"enum\":[${std.text.join(names, ",")}]}"
+        },
+        _ => fail refuse("", "`${info.path}` has no JSON form"),
+    }
+}
+
+/// The base type's schema with every bound the rule states. A part of the rule that JSON
+/// Schema cannot say stays readable in `x-rule`.
+priv fn refined_schema(s: std.meta.Schema, r: std.meta.Refined, depth: u64) -> str fails { std.meta.Refused } {
+    let base = field_schema(s, r.base, .None, depth + 1)?
+    let kind: str = if base.contains("\"integer\"") { "integer" } else if base.contains("\"number\"") { "number" } else if base.contains("\"string\"") { "string" } else { return base }
+    let out = "{\"type\":\"${kind}\""
+    let has_min = false
+    for part in r.rule.split("&&") {
+        let words = part.trim().split(" ")
+        if words.len() != 3 { continue }
+        if kind == "string" {
+            if words[0] == "self" && words[1] == "!=" && words[2] == "\"\"" { out.push(",\"minLength\":1") }
+            continue
+        }
+        let (op, bound): (str, str) = if words[0] == "self" {
+            (words[1].clone(), words[2].clone())
+        } else if words[2] == "self" {
+            (flip(words[1]), words[0].clone())
+        } else {
+            continue
+        }
+        if !is_number(bound) { continue }
+        let key: str = match op {
+            ">=" => "minimum", ">" => "exclusiveMinimum", "<=" => "maximum", "<" => "exclusiveMaximum",
+            _ => "",
+        }
+        if key == "" { continue }
+        if key == "minimum" || key == "exclusiveMinimum" { has_min = true }
+        out.push(",\"${key}\":${bound}")
+    }
+    if !has_min && base.contains("\"minimum\":0") { out.push(",\"minimum\":0") }
+    out.push(",\"x-rule\":${json_str(r.rule)}}")
+    out
+}
+
+priv fn flip(op: str) -> str {
+    match op { "<=" => ">=", "<" => ">", ">=" => "<=", ">" => "<", _ => op.clone() }
+}
+
+priv fn is_number(text: str) -> bool {
+    try {
+        let _ = std.num.parse_f64(text)?
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+}
