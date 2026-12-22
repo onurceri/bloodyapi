@@ -1,7 +1,7 @@
 /// `bloody new` and `bloody check`.
 namespace bloody.cli
 
-pub const VERSION: str = "0.4.1"
+pub const VERSION: str = "0.4.2"
 
 @derive(cli.Command)
 priv enum Tool {
@@ -39,9 +39,10 @@ priv struct Step { name: str, ok: bool, output: str }
 @derive(std.Json)
 priv struct Report { ok: bool, steps: Vec<Step>, findings: Vec<Finding> }
 
-priv fn blood(name: str, args: Vec<str>) -> Step needs { std.sys.Process } {
+priv fn blood(name: str, args: Vec<str>, folder: str) -> Step needs { std.sys.Process } {
     let cmd = std.sys.command("blood")
     for a in args { cmd.args.push(a.clone()) }
+    cmd.cwd = folder.clone()
     try {
         let out = std.sys.Process.run_status(cmd)?
         let ok = out.status is std.sys.Exit.Code { code: 0 }
@@ -56,9 +57,9 @@ priv fn check(json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Std
         std.sys.IoError { .. } => { std.sys.Stdio.eprintln("bloody: a source file could not be read"); return 2 },
         std.Malformed { .. } => { std.sys.Stdio.eprintln("bloody: a source file is not UTF-8"); return 2 },
     }
-    let steps: Vec<Step> = [blood("check", ["check"])]
+    let steps: Vec<Step> = [blood("check", ["check"], ".")]
     // Tests of code that does not compile would only repeat the same errors.
-    if steps[0].ok { steps.push(blood("test", ["test"])) }
+    if steps[0].ok { steps.push(blood("test", ["test"], ".")) }
     let ok = findings.len() == 0
     for s in steps { ok = ok && s.ok }
     if json {
@@ -88,16 +89,14 @@ priv fn start(name: str, from: str) -> u8 needs { std.sys.Fs, std.sys.Process, s
     } catch {
         std.sys.IoError { .. } => { std.sys.Stdio.eprintln("bloody: the project's files could not be written"); return 1 },
     }
-    let cmd = std.sys.command("blood")
-    cmd.args = ["pkg", "lock"]
-    cmd.cwd = name.clone()
-    let locked: bool = try {
-        let out = std.sys.Process.run_status(cmd)?
-        if !(out.status is std.sys.Exit.Code { code: 0 }) { std.sys.Stdio.eprintln("${out.stdout}${out.stderr}".trim()) }
-        out.status is std.sys.Exit.Code { code: 0 }
-    } catch { std.sys.IoError { .. } => false }
-    if !locked {
-        std.sys.Stdio.eprintln("bloody: `${name}` is written, but its packages were not fetched; run `blood pkg lock` there")
+    let lock = blood("lock", ["pkg", "lock"], name)
+    if !lock.ok {
+        std.sys.Stdio.eprintln("${lock.output}\nbloody: `${name}` is written, but its packages were not fetched; run `blood pkg lock` there")
+        return 1
+    }
+    let sound = blood("check", ["check"], name)
+    if !sound.ok {
+        std.sys.Stdio.eprintln("${sound.output}\nbloody: `${name}` does not compile. Blood may reserve that word; delete the folder and choose another name")
         return 1
     }
     say("Made ${name}. Next:\n  cd ${name}\n  bloody check\n  blood run ${name}.main\n")
@@ -117,7 +116,7 @@ priv fn good_name(name: str) -> bool {
         if !letter && (i == 0 || !(c == '_' || (c >= '0' && c <= '9'))) { return false }
     }
     // These name packages the project itself depends on.
-    let taken: Vec<str> = ["bloody", "http", "sql", "std", "cli", "starter"]
+    let taken: Vec<str> = ["bloody", "http", "sql", "std", "cli", "starter", "tls", "bsqlite", "schedule"]
     !taken.contains(name)
 }
 
