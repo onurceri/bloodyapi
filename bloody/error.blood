@@ -11,11 +11,14 @@ pub struct ErrorAttrs {
 /// comment is the `detail` its callers read.
 @deriver(derive_error, attrs: ErrorAttrs)
 pub trait Error {
-    fn status(e: Self) -> u16
-    fn code(e: Self) -> str
-    fn detail(e: Self) -> str
-    /// One `status<TAB>code<TAB>detail` line per variant.
+    /// One `status<TAB>code<TAB>detail` line per variant, in order.
     fn table() -> str
+}
+
+/// The server could not do its work. The caller reads a plain `500`; `reason` goes to the log.
+@derive(Eq, Show)
+pub struct Unavailable {
+    pub reason: str,
 }
 
 /// An error answer: RFC 9457 problem details with a stable `code`.
@@ -29,8 +32,11 @@ pub struct Problem {
 
 pub fn error_table<E: Error>() -> str { E.table() }
 
-pub fn error_response<E: Error>(e: E) -> http.Response {
-    problem(bloody.Error.status(e), bloody.Error.code(e), bloody.Error.detail(e))
+/// The answer for the variant at `index` of `E`.
+pub fn error_at<E: Error>(index: u64) -> http.Response {
+    let cells = E.table().split("\n")[index].split("\t")
+    let status = std.num.parse_u64(cells[0]) ?? 500
+    problem(status.to_u16(), cells[1], cells[2])
 }
 
 pub fn problem(status: u16, code: str, detail: str) -> http.Response {
@@ -52,10 +58,6 @@ priv fn error_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let std.meta.DefShape.Enum { variants, .. } = info.shape else {
         fail refuse("", "`bloody.Error` goes on an enum; `${info.name}` is not one")
     }
-    let b = std.meta.builder(s)
-    let statuses: Vec<std.meta.MatchArm> = []
-    let codes: Vec<std.meta.MatchArm> = []
-    let details: Vec<std.meta.MatchArm> = []
     let table: str = ""
     for v in variants {
         let status = std.meta.attr_int(v.attrs, "status", 0)?
@@ -64,31 +66,14 @@ priv fn error_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         }
         let code = snake(v.name)
         let detail: str = if v.doc == "" { code.replace("_", " ") } else { v.doc.replace("\n", " ").replace("\t", " ").trim() }
-        let status_text: str = "${status}"
-        table.push("${status_text}\t${code}\t${detail}\n")
-        let status_lit = std.meta.push_expr(mut b, std.meta.ExprNode.Int { value: status })
-        let code_lit = std.meta.str_lit(mut b, code)
-        let detail_lit = std.meta.str_lit(mut b, detail)
-        let p1 = any_payload(mut b, s.target, v)
-        statuses.push(std.meta.arm(mut b, p1, status_lit))
-        let p2 = any_payload(mut b, s.target, v)
-        codes.push(std.meta.arm(mut b, p2, code_lit))
-        let p3 = any_payload(mut b, s.target, v)
-        details.push(std.meta.arm(mut b, p3, detail_lit))
+        table.push("${status}\t${code}\t${detail}\n")
     }
-    let e = std.meta.param(mut b, 0u32)
-    let status = std.meta.match_expr(mut b, e, statuses)
-    let code = std.meta.match_expr(mut b, e, codes)
-    let detail = std.meta.match_expr(mut b, e, details)
-    let table_lit = std.meta.str_lit(mut b, table)
-    std.meta.emit(b, [
-        std.meta.ImplFn { name: "status", overflow: .Default, body: status },
-        std.meta.ImplFn { name: "code", overflow: .Default, body: code },
-        std.meta.ImplFn { name: "detail", overflow: .Default, body: detail },
-        std.meta.ImplFn { name: "table", overflow: .Default, body: table_lit },
-    ])
+    let b = std.meta.builder(s)
+    let text = std.meta.str_lit(mut b, table)
+    std.meta.emit_one(b, "table", std.meta.OverflowMode.Default, text)
 }
 
+/// Matches `v` whatever it carries.
 priv fn any_payload(mut b: std.meta.Builder, ty: std.meta.Def, v: std.meta.Variant) -> std.meta.Pat {
     let fields: Vec<std.meta.PatField> = []
     for f in v.fields {

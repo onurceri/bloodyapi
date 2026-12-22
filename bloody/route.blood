@@ -20,7 +20,7 @@ pub struct Public {}
 @deriver(derive_route, uses: [
     Call, http.Answered, http.Response,
     listing, list, turn, answer, current_user, anyone, body_of, query_of, path_text, path_number, path_refined,
-    created, ok, no_content, error_table, error_response,
+    created, ok, no_content, error_table, error_at, failed, unavailable,
 ])
 pub trait Route {
     fn route(mut call: Call)
@@ -46,8 +46,19 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
     let (method, path) = route_of(sig.name)?
     let has_body = method == "POST" || method == "PUT" || method == "PATCH"
-    if sig.fails.len() > 1 {
-        fail refuse(sig.name, "`${sig.name}` fails with ${sig.fails.len()} error types; give a handler one error enum that lists every answer")
+    // At most one enum says what the caller did wrong; the other two mean the server failed.
+    let declared: Option<std.meta.Def> = .None
+    let store: Option<std.meta.Def> = .None
+    let down: Option<std.meta.Def> = .None
+    for d in sig.fails {
+        match std.meta.def_info(s, d).path {
+            "sql.Error" => { store = .Some(d) },
+            "bloody.Unavailable" => { down = .Some(d) },
+            _ => {
+                if declared is .Some(_) { fail refuse(sig.name, "`${sig.name}` fails with two error enums; give a handler one that lists every answer") }
+                declared = .Some(d)
+            },
+        }
     }
     let b = std.meta.builder(s)
     let call = std.meta.param(mut b, 0u32)
@@ -70,7 +81,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             } else {
                 access = "user"
                 let current_user = std.meta.declared_use(s, "bloody.current_user")?
-                guard = quote { $current_user($call)? }
+                guard = quote { $current_user(mut $call)? }
             }
             args.push(std.meta.read_arg(std.meta.local(mut b, "bloody_access")))
             continue
@@ -123,7 +134,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     // One answer per request: the access check first, then the inputs, then the handler.
     let target = s.target
     let run = quote { $target(..$args) }
-    if sig.fails.len() == 1 { run = quote { $run? } }
+    if sig.fails.len() > 0 { run = quote { $run? } }
     let ret = sig.return_type
     let success = if returns_nothing {
         let no_content = std.meta.declared_use(s, "bloody.no_content")?
@@ -142,15 +153,41 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         let value = std.meta.local(mut b, "bloody_answer")
         arms.push(std.meta.arm(mut b, pat, value))
     }
-    let table = std.meta.str_lit(mut b, "")
-    if sig.fails.len() == 1 {
-        let err = std.meta.named_ty(mut b, sig.fails[0])
+    let common: str = ""
+    if access == "user" {
+        head.push(",\"security\":[{\"session\":[]}]")
+        common.push("401\tunauthenticated\tno valid session\n")
+    }
+    if in_path > 0 || sig.params.len() > 1 { common.push("422\tbad_input\tan input breaks its rule\n") }
+    if access == "user" || store is .Some(_) || down is .Some(_) { common.push("500\tinternal\tthe server could not answer\n") }
+    let errors = std.meta.str_lit(mut b, common)
+    if declared is .Some(d) {
+        let std.meta.DefShape.Enum { variants, .. } = std.meta.def_info(s, d).shape else {
+            fail refuse(sig.name, "`${std.meta.def_info(s, d).name}` must be an enum that derives `bloody.Error`")
+        }
+        let err = std.meta.named_ty(mut b, d)
         let error_table = std.meta.declared_use(s, "bloody.error_table")?
-        let error_response = std.meta.declared_use(s, "bloody.error_response")?
-        table = quote { $error_table::<$(err)>() }
+        let error_at = std.meta.declared_use(s, "bloody.error_at")?
+        errors = quote { std.text.concat($common, $error_table::<$(err)>()) }
+        for i in 0..variants.len() {
+            let index = std.meta.uint_lit(mut b, i)
+            let pat = any_payload(mut b, d, variants[i])
+            arms.push(std.meta.arm(mut b, pat, quote { $error_at::<$(err)>($index) }))
+        }
+    }
+    if down is .Some(d) {
+        let unavailable = std.meta.declared_use(s, "bloody.unavailable")?
+        let bind = std.meta.push_pat(mut b, std.meta.PatNode.Bind { name: "bloody_reason" })
+        let pat = std.meta.push_pat(mut b, std.meta.PatNode.Struct { ty: d, fields: [std.meta.PatField { name: "reason", pat: bind }] })
+        let reason = std.meta.local(mut b, "bloody_reason")
+        arms.push(std.meta.arm(mut b, pat, quote { $unavailable(mut $call, $reason) }))
+    }
+    if store is .Some(d) {
+        let failed = std.meta.declared_use(s, "bloody.failed")?
+        let err = std.meta.named_ty(mut b, d)
         let pat = std.meta.push_pat(mut b, std.meta.PatNode.Bind { name: "bloody_error" })
         let value = std.meta.local(mut b, "bloody_error")
-        arms.push(std.meta.arm(mut b, pat, quote { $error_response::<$(err)>($value) }))
+        arms.push(std.meta.arm(mut b, pat, quote { $failed::<$(err)>(mut $call, $value) }))
     }
     let reply = if arms.len() == 0 { success } else {
         std.meta.push_expr(mut b, std.meta.ExprNode.Try { body: success, arms, pass_on: false })
@@ -164,14 +201,13 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         [std.meta.Step.Let { name: "bloody_out", ty: response_ty, value: reply }],
         quote { $answer(mut $call, move $out) },
     )
-    let checks_input = in_path > 0 || sig.params.len() > 1
     let listing = std.meta.declared_use(s, "bloody.listing")?
     let list = std.meta.declared_use(s, "bloody.list")?
     let turn = std.meta.declared_use(s, "bloody.turn")?
     let status_lit = std.meta.uint_lit(mut b, status)
     let body = quote {
         if $listing($call) {
-            $list(mut $call, $method, $path, $access, $checks_input, $head, $status_lit, $result, $table)
+            $list(mut $call, $method, $path, $head, $status_lit, $result, $errors)
         } else {
             if $turn(mut $call) { $send_reply } else { () }
         }

@@ -4,8 +4,8 @@ namespace bloody
 priv const OPENAPI_ID: u32 = 4000000
 priv const DOCS_ID: u32 = 4000001
 
-/// Turns the provided [[Api]] into an `http.App`.
-pub layer App(title: str, version: str): http.App needs { Api } {
+/// Turns the provided [[Api]] into an `http.App`. Server failures are logged to standard error.
+pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         let all = endpoints()
         for i in 0..all.len() {
@@ -23,7 +23,9 @@ pub layer App(title: str, version: str): http.App needs { Api } {
             return http.Response.text(200, move openapi(title, version)).with_content_type("application/json")
         }
         if req.route_id == DOCS_ID { return http.Response.text(200, move docs_page(title)).with_content_type("text/html; charset=utf-8") }
-        run(mut req)
+        let (reply, fault) = run(mut req)
+        if fault != "" { std.sys.Stdio.eprintln("bloody: ${req.pattern}: ${fault}") }
+        reply
     }
 }
 

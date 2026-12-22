@@ -4,16 +4,11 @@ namespace bloody
 priv const PROBLEM_REF: str = "{\"application/problem+json\":{\"schema\":{\"$$ref\":\"#/components/schemas/Problem\"}}}"
 priv const PROBLEM_SCHEMA: str = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"code\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"title\",\"status\",\"code\",\"detail\"]}"
 
-/// Adds one endpoint to a listing pass. `head` is its operation object, still open.
-pub fn list(mut call: Call, method: str, path: str, access: str, checks_input: bool, head: str, status: u64, result: str, errors: str) {
-    let rows: Vec<str> = []
-    if access == "user" { rows.push("401\tunauthenticated\tno valid session") }
-    if checks_input { rows.push("422\tbad_input\tan input breaks its rule") }
-    for line in errors.split("\n") {
-        if line != "" { rows.push(line.clone()) }
-    }
+/// Adds one endpoint to a listing pass. `head` is its operation object, still open; `errors`
+/// has one `status<TAB>code<TAB>detail` line per answer.
+pub fn list(mut call: Call, method: str, path: str, head: str, status: u64, result: str, errors: str) {
+    let rows = [line.clone() for line in errors.split("\n") if line != ""]
     let operation = head.clone()
-    if access == "user" { operation.push(",\"security\":[{\"session\":[]}]") }
     operation.push(",\"responses\":{\"${status}\":{\"description\":\"Success\"")
     if result != "" { operation.push(",\"content\":{\"application/json\":{\"schema\":${result}}}") }
     operation.push("}")

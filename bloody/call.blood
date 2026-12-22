@@ -9,7 +9,7 @@ pub service Api {
 
 /// Finds who holds a session token. The app decides where sessions live.
 pub service Sessions {
-    fn user_of(token: str) -> Option<u64>
+    fn user_of(token: str) -> Option<u64> fails { Unavailable }
 }
 
 /// One documented endpoint.
@@ -26,30 +26,34 @@ pub struct Call {
     priv at: u32,
     priv endpoints: Vec<Endpoint>,
     priv reply: Option<http.Response>,
+    /// Why the server failed, for the log.
+    priv fault: str,
 }
 
 /// The app's endpoints, in the order it lists them.
 pub fn endpoints() -> Vec<Endpoint> needs { Api } {
-    let call = Call { request: .None, wanted: 0, at: 0, endpoints: [], reply: .None }
+    let call = Call { request: .None, wanted: 0, at: 0, endpoints: [], reply: .None, fault: "" }
     Api.routes(mut call)
     let Call { endpoints, .. } = move call
     endpoints
 }
 
-priv fn run(mut req: http.Request) -> http.Response needs { Api } {
+/// The route's answer, and why the server failed when it did.
+priv fn run(mut req: http.Request) -> (http.Response, str) needs { Api } {
     let owned = http.Request {
         head: req.head, body_span: req.body_span, trailers: req.trailers, params: req.params,
         param_count: req.param_count, route_id: req.route_id, match_status: req.match_status,
         rx: std.mem.replace(mut req.rx, move std.bytes.Bytes.with_capacity(0)),
     }
-    let call = Call { request: .Some(move owned), wanted: req.route_id, at: 0, endpoints: [], reply: .None }
+    let call = Call { request: .Some(move owned), wanted: req.route_id, at: 0, endpoints: [], reply: .None, fault: "" }
     Api.routes(mut call)
-    let Call { request, reply, .. } = move call
+    let Call { request, reply, fault, .. } = move call
     if move request is .Some(r) { req.rx = http.Request.into_rx(move r) }
-    match move reply {
+    let answered: http.Response = match move reply {
         .Some(r) => r,
         .None => problem(404, "not_found", "no such endpoint"),
     }
+    (answered, fault)
 }
 
 pub fn listing(call: Call) -> bool { call.request is .None }
@@ -65,18 +69,26 @@ pub fn answer(mut call: Call, move reply: http.Response) { call.reply = .Some(mo
 
 pub fn anyone() -> Public { Public {} }
 
-pub fn current_user(call: Call) -> CurrentUser needs { Sessions } fails { http.Answered } {
-    if token_of(call) is .Some(token) && Sessions.user_of(token) is .Some(id) {
-        return CurrentUser { id }
+pub fn current_user(mut call: Call) -> CurrentUser needs { Sessions } fails { http.Answered } {
+    let token: Option<str> = if call.request is .Some(req) { req.bearer() } else { .None }
+    let user: Option<u64> = try {
+        if token is .Some(text) { Sessions.user_of(text)? } else { .None }
+    } catch {
+        Unavailable { reason } => fail http.Answered { answer: unavailable(mut call, reason) },
     }
+    if user is .Some(id) { return CurrentUser { id } }
     let reply = problem(401, "unauthenticated", "sign in and send your session token")
     fail http.Answered { answer: reply.with_header("WWW-Authenticate", "Bearer") }
 }
 
-priv fn token_of(call: Call) -> Option<str> {
-    let .Some(req) = call.request else { return .None }
-    if req.bearer() is .Some(token) { return .Some(token) }
-    http.cookie_str_opt(req.wire(), req.rx.view_of(), "session")
+/// Answers `500` without saying why, and keeps the reason for the log.
+pub fn unavailable(mut call: Call, reason: str) -> http.Response {
+    call.fault = reason.clone()
+    problem(500, "internal", "the server could not answer; try again later")
+}
+
+pub fn failed<E: std.Show>(mut call: Call, error: E) -> http.Response {
+    unavailable(mut call, std.text.show(error))
 }
 
 pub fn body_of<T: std.Json>(call: Call) -> T fails { http.Answered } {
