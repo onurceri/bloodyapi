@@ -1,0 +1,6 @@
+/// Keeps the copy of the starter inside `bloody` up to date.
+Package {
+    name: "embed"
+    entry: "embed.main"
+    caps: [.Env, .Fs, .Stdio]
+}

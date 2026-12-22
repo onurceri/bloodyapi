@@ -42,7 +42,7 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `bloody/page.blood` | pages |
 | `auth/auth.blood` | accounts and sessions |
 | `cli/` | the `bloody` command |
-| `examples/starter` | what `bloody new` writes; run `python3 tools/embed_starter.py` after a change |
+| `examples/starter` | what `bloody new` writes; run `blood run embed.main` after a change |
 
 Bloody stays small. Add something only when most APIs need it and an ordinary Blood function
 cannot do it. Prefer lifting a limit to adding a concept, and keep one way to do each job.

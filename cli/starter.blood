@@ -1,4 +1,4 @@
-/// Generated from `examples/starter` by `tools/embed_starter.py`. Do not edit.
+/// Generated from `examples/starter` by `blood run embed.main`. Do not edit.
 namespace bloody.cli
 
 /// Each file's name and text. `starter` stands for the project's name.

@@ -1,0 +1,39 @@
+/// Copies `examples/starter` into `cli/starter.blood`, the text `bloody new` writes.
+/// Run it from the repository's root.
+namespace embed
+
+priv const TARGET: str = "cli/starter.blood"
+
+@derive(cli.Command, Copy)
+priv struct Options {
+    @cli.Command(help: "Change nothing, and fail when the copy is out of date")
+    check: bool,
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let options: Options = try { cli.try_parse_env_as<Options>("embed", "0")? } catch { usage => return cli.report(usage) }
+    try {
+        let made = embedded()?
+        if !options.check {
+            let bytes: [u8] = made
+            std.sys.Fs.write(TARGET, bytes.to_vec())?
+        } else if std.sys.Fs.read_text(TARGET)? != made {
+            std.sys.Stdio.eprintln("${TARGET} is out of date: run `blood run embed.main`")
+            return 1
+        }
+        0
+    } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("embed: a file could not be read or written; run this from the repository's root"); 2 },
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("embed: a file is not UTF-8"); 2 },
+    }
+}
+
+priv fn embedded() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: str = "/// Generated from `examples/starter` by `blood run embed.main`. Do not edit.\nnamespace bloody.cli\n\n/// Each file's name and text. `starter` stands for the project's name.\npriv fn starter_files() -> Vec<(str, str)> {\n    [\n"
+    for name in ["main.blood", "notes.blood", "notes_tests.blood", "AGENTS.md"] {
+        // A file holding `"##` would end the raw string early, and `bloody` would not compile.
+        out.push("        (\"${name}\", r##\"${std.sys.Fs.read_text("examples/starter/${name}")?}\"##),\n")
+    }
+    out.push("    ]\n}\n")
+    out
+}

@@ -197,7 +197,7 @@ Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it maps
 ```sh
 blood build bloody.cli.main -o .blood/bloody
 .blood/bloody check
-python3 tools/embed_starter.py --check
+blood run embed.main -- --check
 ```
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).

@@ -19,8 +19,8 @@ jobs:
           curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version 0.0.19
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: python3 tools/embed_starter.py --check
       - run: blood pkg lock
+      - run: blood run embed.main -- --check
       - run: blood build bloody.cli.main -o "$RUNNER_TEMP/bloody"
       - run: $RUNNER_TEMP/bloody check
       - name: Start a project from this commit and check it
