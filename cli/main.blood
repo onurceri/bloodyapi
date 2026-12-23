@@ -74,7 +74,7 @@ priv fn check(json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Std
 
 priv fn start(name: str, from: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if !good_name(name) {
-        std.sys.Stdio.eprintln("bloody: `${name}` cannot name a project; use lowercase letters, digits and `_`, starting with a letter")
+        std.sys.Stdio.eprintln("bloody: `${name}` cannot name a project; use lowercase letters, digits and `_`, starting with a letter, and not the name of a package that Bloody uses")
         return 2
     }
     try {
