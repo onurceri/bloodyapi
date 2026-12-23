@@ -1,0 +1,48 @@
+# Release notes
+
+The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
+
+## Not in a release yet
+
+- This documentation site.
+- The starter is embedded by a Blood program; building Bloody no longer uses Python.
+
+## 0.4.2 (2026-12-23)
+
+- The OpenAPI document stays valid and true for rules with `||`, for enums and for comments
+  with special characters.
+- Emails with spaces or control characters are refused.
+- `bloody new` compiles the project before it says that it is ready.
+- CI runs on Linux too.
+- A security policy, and more limits stated.
+
+## 0.4.1 (2026-12-23)
+
+- Only the first line of a doc comment is the summary of an endpoint.
+- Any sign-in that fails answers `401`.
+- The starter and the shop example set `PRAGMA synchronous = FULL`, so writes survive a power
+  cut.
+- A new README and an icon.
+
+## 0.4.0 (2026-12-23)
+
+- `bloody.serve`, with `PORT` and `HOST`, and a clean stop on `SIGTERM` and Ctrl-C.
+- `bloody.Cors` for web pages on other origins.
+- How to extend Bloody is documented.
+
+## 0.3.0 (2026-12-23)
+
+- A handler may fail with several error enums, so a role check is an ordinary function.
+- `bloody.Query` reads `bool` and `Option` fields.
+
+## 0.2.0 (2026-12-22)
+
+- A repeatable request's work and answer are kept in one transaction. A crash or a failed write
+  no longer blocks its key for a day, and a `500` is no longer replayed.
+- Path and query numbers stop at the largest `i64`.
+- `bloody check` finds renamed JSON fields.
+
+## 0.1.0 (2026-12-22)
+
+The first version: routes, access, input checks, errors and OpenAPI from signatures; accounts
+(`bloody.auth`); idempotency keys and pages; a starter project; `bloody new` and `bloody check`.

@@ -1,0 +1,38 @@
+/* The brand's crimson. Links in dark mode use a lighter tint, so they stay readable. */
+:root {
+  --md-primary-fg-color: #d7213b;
+  --md-primary-fg-color--light: #e65a6d;
+  --md-primary-fg-color--dark: #a8182d;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: #ffffffb3;
+  --md-accent-fg-color: #d7213b;
+}
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #c01c34;
+}
+[data-md-color-scheme="slate"] {
+  --md-accent-fg-color: #ff7a8a;
+  --md-typeset-a-color: #ff7a8a;
+}
+
+.bloody-hero {
+  text-align: center;
+}
+.bloody-hero img {
+  width: 9rem;
+}
+
+/* Wide tables scroll inside the page instead of squeezing their code into pieces. */
+.md-typeset table:not([class]) code {
+  word-break: normal;
+}
+
+/* The icon is crimson too, so it needs a light disc on the crimson header. */
+.md-header__button.md-logo img {
+  background: #ffffff;
+  border-radius: 50%;
+  padding: 0.1rem;
+  height: 1.6rem;
+  width: 1.6rem;
+  object-fit: contain;
+}

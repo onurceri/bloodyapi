@@ -1,0 +1,115 @@
+site_name: Bloody
+site_description: An API framework for Blood. A function's signature is its contract.
+site_url: https://onurceri.github.io/bloodyapi/
+repo_url: https://github.com/onurceri/bloodyapi
+repo_name: onurceri/bloodyapi
+edit_uri: edit/main/docs/
+exclude_docs: |
+  requirements.txt
+  guide.md
+
+theme:
+  name: material
+  logo: assets/icon.png
+  favicon: assets/icon.png
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.footer
+    - navigation.indexes
+    - navigation.tabs
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - toc.follow
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path: [!relative $config_dir]
+      check_paths: true
+      dedent_subsections: true
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Tutorial:
+      - tutorial/index.md
+      - First project: tutorial/first-project.md
+      - First endpoint: tutorial/first-endpoint.md
+      - Path parameters: tutorial/path-parameters.md
+      - Query parameters: tutorial/query-parameters.md
+      - Request bodies and rules: tutorial/request-bodies.md
+      - Answers: tutorial/answers.md
+      - Errors: tutorial/errors.md
+      - Accounts and the current user: tutorial/accounts.md
+      - Database and migrations: tutorial/database.md
+      - Pages of results: tutorial/pages.md
+      - Safe retries with Once: tutorial/once.md
+      - Roles and ownership: tutorial/roles.md
+      - Testing: tutorial/testing.md
+      - OpenAPI and /docs: tutorial/openapi.md
+  - How-to:
+      - how-to/index.md
+      - Settings and running: how-to/settings.md
+      - Deploying: how-to/deploying.md
+      - CORS: how-to/cors.md
+      - Your own sessions: how-to/sessions.md
+      - Plain routes and every answer: how-to/http-routes.md
+      - Working with coding agents: how-to/coding-agents.md
+      - A short Blood primer: how-to/blood-primer.md
+  - Reference:
+      - reference/index.md
+      - bloody: reference/bloody.md
+      - bloody.auth: reference/auth.md
+      - bloody.once: reference/once.md
+      - Errors and status codes: reference/errors.md
+      - Compile-time refusals: reference/refusals.md
+      - The bloody command: reference/cli.md
+      - OpenAPI details: reference/openapi.md
+  - About:
+      - about/index.md
+      - Limits: about/limits.md
+      - Security: about/security.md
+      - Why it is small: about/why-small.md
+      - Release notes: about/release-notes.md
+      - Contributing: about/contributing.md

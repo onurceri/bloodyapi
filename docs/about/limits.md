@@ -1,0 +1,54 @@
+# Limits
+
+Bloody works with Blood 0.0.19, and its API may still change. Know these before you start.
+
+## The server
+
+- A handler that divides by zero or overflows a number stops the whole server, because Blood
+  ends the process. Give inputs bounds, and run the server under a
+  [supervisor](../how-to/deploying.md#a-supervisor).
+- Requests are handled one at a time. Password hashing is slow on purpose, so many sign-ins at
+  once slow everyone down.
+- It speaks plain HTTP. Put a proxy in front for TLS.
+- A body is at most 1 MiB.
+- There are no limits by client address, because Blood does not give handlers that address.
+- The server writes no request log.
+- Run one server for one database.
+
+## Accounts
+
+- There is no password change or reset.
+- Someone who knows an email can keep its owner from signing in for up to 15 minutes, by using
+  up the password tries.
+- `POST /users` tells whether an email has an account.
+- There are no roles. Write [a function](../tutorial/roles.md).
+
+## Inputs and answers
+
+- A `str` in the path is not percent-decoded.
+- A path value is `str`, `u64` or a refined `u64`. Query fields are few in
+  [type](../reference/bloody.md#query).
+- A handler cannot read other request headers, set response headers or choose another success
+  status. A [layer](../how-to/http-routes.md) can change answers from outside.
+- Bodies and answers are JSON. There are no forms or file uploads.
+- Refusals by Blood's server, such as for malformed HTTP, are plain text without a `code`.
+
+## The API document
+
+- Rules on length are checked but do not show. Bounds on numbers do.
+- `/docs` loads Swagger UI from a CDN.
+
+## Once
+
+- `bloody.Once` covers your database only. It cannot take back an email or a payment.
+- A kept answer lasts one day.
+
+## The check command
+
+- Its [rules](../reference/cli.md#the-rules) read text, not types.
+- It says `not ok` for a project with no tests.
+
+## Platforms
+
+What Blood 0.0.19 supports, among them macOS on Apple silicon and Linux. Bloody's CI runs on
+macOS and Linux.
