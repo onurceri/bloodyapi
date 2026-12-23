@@ -25,6 +25,10 @@ assumes the name `tutorial`, which is also the namespace in every file.
 | `notes_tests.blood` | its tests |
 | `AGENTS.md` | how to add an endpoint, for coding agents and people |
 
+!!! tip "VS Code"
+    [Bloodier](https://marketplace.visualstudio.com/items?itemName=bloodier.bloodier) adds highlighting, formatting and compiler errors as you type. It is
+    optional.
+
 ## Check it and run it
 
 ```sh

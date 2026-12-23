@@ -137,6 +137,8 @@ For the orders shown above, run `blood run shop.main` in the clone. Set `PORT` i
 
 **Next:** the [tutorial](https://onurceri.github.io/bloodyapi/tutorial/) builds a small library API from here, one idea at a time. New to Blood? Start with the [short primer](https://onurceri.github.io/bloodyapi/how-to/blood-primer/).
 
+**In VS Code,** [Bloodier](https://marketplace.visualstudio.com/items?itemName=bloodier.bloodier) adds highlighting, formatting and compiler errors as you type for Blood code. It comes from the author of Bloody, and it is optional.
+
 ## `bloody check`
 
 Some mistakes compile. `bloody check` type-checks, runs your tests, then looks for four of them: a handler that is not served, a `POST` that is unsafe to repeat, a handler that ignores its user, and a renamed field that the document cannot see.

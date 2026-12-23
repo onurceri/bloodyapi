@@ -71,6 +71,16 @@ A missing `provide` is a compile error.
 - `sql"... ${value}"` sends `value` as a parameter, never as SQL text.
 - To hand a parameter on as your own value, you may need `.clone()` or `move`.
 
+## In your editor
+
+For VS Code, [Bloodier](https://marketplace.visualstudio.com/items?itemName=bloodier.bloodier) adds highlighting, formatting and compiler errors as you type:
+
+```sh
+code --install-extension bloodier.bloodier
+```
+
+It is a community extension by the author of Bloody, and optional.
+
 ## Look things up
 
 ```sh
