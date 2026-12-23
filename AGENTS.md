@@ -1,7 +1,8 @@
 # Working with Bloody
 
-For agents that build an API with Bloody or change Bloody itself. Rules are in
-[docs/guide.md](docs/guide.md); copy the shape of [examples/shop](examples/shop).
+For agents that build an API with Bloody or change Bloody itself. Rules are in the
+[documentation](https://onurceri.github.io/bloodyapi/), whose sources are in [docs](docs); copy the
+shape of [examples/shop](examples/shop).
 
 ## Add an endpoint
 
@@ -26,6 +27,10 @@ blood lint
 
 In this repository, build the command first: `blood build bloody.cli.main -o .blood/bloody`.
 
+The documentation takes its code from marked sections under `examples/`. After a change in
+behaviour, change the pages in `docs/` too; [contributing](docs/about/contributing.md) says how to
+build them.
+
 Refusals say what to write. Do not weaken a type or a test to get past one.
 Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once`, `bloody.cli`, `shop` and `starter`.
 
@@ -42,6 +47,7 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `bloody/page.blood` | pages |
 | `auth/auth.blood` | accounts and sessions |
 | `cli/` | the `bloody` command |
+| `examples/tutorial` | the code of the tutorial and how-to pages |
 | `examples/starter` | what `bloody new` writes; run `blood run embed.main` after a change |
 
 Bloody stays small. Add something only when most APIs need it and an ordinary Blood function

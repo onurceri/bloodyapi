@@ -1,7 +1,7 @@
 # Working on starter
 
-An API built with [Bloody](https://github.com/onurceri/bloodyapi). Its guide is `docs/guide.md`
-there. `notes.blood` shows the shape of a feature.
+An API built with [Bloody](https://github.com/onurceri/bloodyapi). Its documentation is at
+<https://onurceri.github.io/bloodyapi/>. `notes.blood` shows the shape of a feature.
 
 ## Add an endpoint
 
