@@ -1,0 +1,70 @@
+/// One program, run twice: as the API, and with `MODE=worker` as the worker.
+namespace jobs
+
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+        bloody.auth.routes(mut call)
+        Route_for_post_orders(mut call)
+    }
+}
+
+pub layer Routes: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+        bloody.once.transact(mut call, |tx, mut again| {
+            provide { sql.InTx(tx) } { all_routes(mut again) }
+        })
+    }
+}
+
+/// Add new migrations at the end. Never change one that has run.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        bloody.auth.migration(1),
+        bloody.once.migration(2),
+        sql.Migration {
+            version: 3,
+            name: "orders",
+            up: "CREATE TABLE orders(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), cups INTEGER NOT NULL);
+CREATE TABLE outbox(job INTEGER PRIMARY KEY, line TEXT NOT NULL)",
+        },
+        // --8<-- [start:migration]
+        bloody.jobs.migration(4),
+        // --8<-- [end:migration]
+    ]
+}
+
+// --8<-- [start:main]
+/// Serves the API, or runs the jobs when `MODE` is `worker`. Both use `DATABASE`.
+pub fn main() -> u8
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Random,
+        std.sys.Fs,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
+    let file: str = std.sys.Env.var("DATABASE") ?? "app.db"
+    let mode: str = std.sys.Env.var("MODE") ?? ""
+    try {
+        provide { sql.sqlite.Open(file, .{}) } {
+            // SQLite's usual setting can lose the last answered writes when the power fails.
+            sql.exec_script("PRAGMA synchronous = FULL")?
+            let _ = sql.migrate(migrations().view_of())?
+            if mode == "worker" {
+                provide { Mail } { bloody.jobs.work("worker") }
+            } else {
+                provide { Routes } {
+                    provide { bloody.App("jobs", "0.1.0") } { bloody.serve("jobs") }
+                }
+            }
+        }
+    } catch {
+        err => { std.sys.Stdio.eprintln("jobs: ${std.text.show(err)}"); 1 },
+    }
+}
+// --8<-- [end:main]

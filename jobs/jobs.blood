@@ -1,0 +1,133 @@
+/// A job is a row, written in the same transaction as the work that causes it. A worker, a
+/// process of its own, takes the rows one at a time.
+namespace bloody.jobs
+
+/// How long a worker has a job to itself: 5 minutes.
+priv const LEASE_MS: i64 = 300000
+
+/// What a row says while a worker has it. It stays when the worker dies.
+priv const UNFINISHED: str = "the worker stopped before this job finished"
+
+/// Creates the table. Put it in the app's migrations under a version of the app's choosing.
+pub fn migration(version: i64) -> sql.Migration {
+    sql.Migration {
+        version,
+        name: "bloody_jobs",
+        up: "CREATE TABLE jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, payload TEXT NOT NULL, run_at BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE INDEX jobs_due ON jobs(run_at, id)",
+    }
+}
+
+/// One attempt at one job. `id` stays the same in every attempt and is never used again, so an
+/// outside service can take it as the key that makes a repeat harmless. `attempt` starts at 1.
+@derive(sql.Row)
+pub struct Job { pub id: u64, pub name: str, pub payload: str, pub attempt: u32 }
+
+/// Why a job did not finish. `reason` is kept in the table and written to standard error.
+pub struct Failed { pub reason: str }
+
+/// Runs the app's jobs. Its layer tells them apart by `job.name`.
+pub service Runner {
+    fn run(job: Job) fails { Failed }
+}
+
+/// Adds a job that is due now. It exists only if `tx` commits.
+pub fn enqueue<T: std.Json>(
+    tx: sql.Tx,
+    name: str,
+    payload: T,
+) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    enqueue_in(tx, name, payload, 0)?
+}
+
+/// Adds a job that is due in `seconds`. It exists only if `tx` commits.
+pub fn enqueue_in<T: std.Json>(
+    tx: sql.Tx,
+    name: str,
+    payload: T,
+    seconds: u32,
+) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let body: str = std.json.encode(payload)
+    let run_at = now_ms() + seconds.to_i64() * 1000
+    let _ = tx.exec(
+        sql"INSERT INTO jobs(name, payload, run_at) VALUES($name, $body, $run_at)",
+    )?
+}
+
+priv fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// The wait after a failed attempt, or `None` after the fifth, which is the last.
+priv fn wait_ms(attempt: u32) -> Option<i64> {
+    match attempt {
+        1 => .Some(10_000),
+        2 => .Some(60_000),
+        3 => .Some(600_000),
+        4 => .Some(3_600_000),
+        _ => .None,
+    }
+}
+
+/// Takes the job that has been due longest, runs it, and removes it when it succeeds. Answers
+/// `false` when none was due. [[work]] calls this in a loop; a test calls it directly.
+///
+/// No transaction is open while the job runs.
+pub fn run_next() -> bool
+    needs { sql.Db, std.sys.Clock, std.sys.Stdio, Runner }
+    fails { sql.Error }
+{
+    let now = now_ms()
+    let until = now + LEASE_MS
+    // One statement, so that two workers cannot take the same job.
+    let found = sql"UPDATE jobs SET run_at = $until, attempts = attempts + 1, error = $UNFINISHED WHERE id = (SELECT id FROM jobs WHERE run_at <= $now AND attempts < 5 ORDER BY run_at, id LIMIT 1) RETURNING id, name, payload, attempts AS attempt".returning_opt<Job>()?
+    let .Some(job) = found else { return false }
+    let failure: Option<str> = try {
+        Runner.run(job)?
+        .None
+    } catch {
+        Failed { reason } => .Some(reason.clone()),
+    }
+    // `run_at = until` leaves the row alone when the lease ran out and another worker has it.
+    if failure is .Some(reason) {
+        std.sys.Stdio.eprintln(
+            "jobs: ${job.name} ${job.id}, attempt ${job.attempt} of 5 failed: $reason",
+        )
+        let failed_at = now_ms()
+        let again = failed_at + (wait_ms(job.attempt) ?? 0)
+        let _ = sql"UPDATE jobs SET run_at = $again, error = $reason WHERE id = ${job.id} AND run_at = $until".exec()?
+    } else {
+        let _ = sql"DELETE FROM jobs WHERE id = ${job.id} AND run_at = $until".exec()?
+    }
+    true
+}
+
+/// Runs due jobs until `SIGTERM` or Ctrl-C, and looks for new ones every 100 ms. The job under
+/// way finishes first. Call it in a process of its own; `name` starts its messages. Answers the
+/// program's exit code.
+pub fn work(
+    name: str,
+) -> u8 needs { sql.Db, std.sys.Clock, std.sys.Signals, std.sys.Stdio, Runner } {
+    try {
+        let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int])?
+        defer { std.sys.Signals.close(move signals) ?? () }
+        std.sys.Stdio.eprintln("${name}: waiting for jobs")
+        loop {
+            let ran: bool = try {
+                run_next()?
+            } catch {
+                err => {
+                    std.sys.Stdio.eprintln("${name}: ${std.text.show(err)}")
+                    false
+                },
+            }
+            // With more to do, only look for a signal.
+            let pause: u64 = if ran { 0 } else { 100_000_000 }
+            if std.sys.Signals.wait(signals, .Some(pause))? is .Some(_) { break () }
+        }
+        0
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("${name}: the system refused to watch for signals")
+            1
+        },
+    }
+}

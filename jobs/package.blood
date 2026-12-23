@@ -1,0 +1,8 @@
+/// `bloody.jobs`: background jobs kept in the app's SQL database and run by a second process.
+Package {
+    name: "bloody.jobs"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+    ]
+}

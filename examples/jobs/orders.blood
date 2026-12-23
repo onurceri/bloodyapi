@@ -1,0 +1,61 @@
+/// An order, and the receipt that follows it.
+namespace jobs
+
+pub type Cups = u64 where 1 <= self && self <= 100
+
+@derive(Copy, std.Json)
+pub struct NewOrder { pub cups: Cups }
+
+@derive(Copy, std.Json, sql.Row)
+pub struct Order { pub id: u64, pub cups: u64 }
+
+// --8<-- [start:handler]
+/// What the receipt job is given.
+@derive(Copy, std.Json)
+pub struct Receipt { pub order: u64 }
+
+/// Order cups of tea
+@derive(bloody.Route)
+pub fn post_orders(
+    user: bloody.CurrentUser,
+    _once: bloody.Once,
+    input: NewOrder,
+) -> Order needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let buyer = user.id()
+    let cups: u64 = input.cups
+    // The order and its jobs are written together, or not at all.
+    sql.tx_write(|mut tx: sql.Tx| -> Order {
+        let order = tx.returning_one<Order>(
+            sql"INSERT INTO orders(user_id, cups) VALUES($buyer, $cups) RETURNING id, cups",
+        )?
+        bloody.jobs.enqueue(tx, "receipt", Receipt { order: order.id })?
+        // A day later.
+        bloody.jobs.enqueue_in(tx, "reminder", Receipt { order: order.id }, 86400)?
+        order
+    })?
+}
+// --8<-- [end:handler]
+
+// --8<-- [start:runner]
+/// Runs the app's jobs. The `outbox` table stands for the email service.
+pub layer Mail: bloody.jobs.Runner needs { sql.Db } {
+    fn run(job: bloody.jobs.Job) fails { bloody.jobs.Failed } {
+        let text: str = match job.name {
+            "receipt" => "thank you for order",
+            "reminder" => "how was order",
+            _ => fail bloody.jobs.Failed { reason: "no job has this name" },
+        }
+        let receipt = std.json.decode<Receipt>(job.payload) catch {
+            // Says what is wrong with the payload, without repeating it.
+            bad => fail bloody.jobs.Failed { reason: std.json.Bad.format(bad) },
+        }
+        let line = "$text ${receipt.order}"
+        try {
+            // A job can run twice. Its id makes the second time do nothing.
+            let _ = sql"INSERT INTO outbox(job, line) VALUES(${job.id}, $line) ON CONFLICT(job) DO NOTHING".exec()?
+        } catch {
+            err => fail bloody.jobs.Failed { reason: std.text.show(err) },
+        }
+    }
+}
+// --8<-- [end:runner]

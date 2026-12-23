@@ -1,0 +1,60 @@
+/// The order and its receipt over the whole app, with no socket.
+namespace jobs
+
+priv fn ask(
+    target: str,
+    body: str,
+    token: str = "",
+    key: str = "",
+) -> http.Response needs { http.App } {
+    let headers: str = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    if key != "" { headers.push("Idempotency-Key: ${key}\r\n") }
+    http.call(.Post, target, headers, body)
+}
+
+priv fn sign_up() -> str needs { http.App } {
+    let made = ask("/users", "{\"email\":\"ada@example.com\",\"password\":\"correct horse\"}")
+    let body: str = std.bytes.to_str(made.body.as_bytes()) ?? ""
+    let parts = body.split("\"token\":\"")
+    if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
+}
+
+@derive(Copy, sql.Row)
+priv struct Total { n: u64 }
+
+priv fn count(table: str) -> u64 needs { sql.Db } fails { sql.Error } {
+    let jobs = sql"SELECT count(*) AS n FROM jobs".query_one<Total>()?
+    let lines = sql"SELECT count(*) AS n FROM outbox".query_one<Total>()?
+    if table == "jobs" { jobs.n } else { lines.n }
+}
+
+test "an order repeated with its key has one receipt, sent by the worker" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        provide { Routes } {
+            provide { bloody.App("jobs", "0.1.0") } {
+                let token = sign_up()
+                let first = ask("/orders", "{\"cups\":2}", token, "a")
+                assert first.status == 201
+                assert ask("/orders", "{\"cups\":2}", token, "a").status == 201
+                // The receipt, and the reminder for tomorrow.
+                assert count("jobs")? == 2
+                assert count("outbox")? == 0
+            }
+        }
+        // --8<-- [start:worker-test]
+        provide { Mail } {
+            assert bloody.jobs.run_next()?
+            assert !bloody.jobs.run_next()?
+            std.sys.Clock.Test.advance(std.time.seconds(86400))
+            assert bloody.jobs.run_next()?
+        }
+        assert count("jobs")? == 0
+        // --8<-- [end:worker-test]
+        assert count("outbox")? == 2
+    }
+}
