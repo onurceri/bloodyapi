@@ -135,6 +135,8 @@ curl -X POST http://127.0.0.1:8080/notes \
 
 For the orders shown above, run `blood run shop.main` in the clone. Set `PORT` if 8080 is taken.
 
+**Next:** the [tutorial](https://onurceri.github.io/bloodyapi/tutorial/) builds a small library API from here, one idea at a time. New to Blood? Start with the [short primer](https://onurceri.github.io/bloodyapi/how-to/blood-primer/).
+
 ## `bloody check`
 
 Some mistakes compile. `bloody check` type-checks, runs your tests, then looks for four of them: a handler that is not served, a `POST` that is unsafe to repeat, a handler that ignores its user, and a renamed field that the document cannot see.
@@ -144,35 +146,25 @@ notes.blood:24: repeatable_post: a repeated `post_notes` does its work twice; ta
 `_once: bloody.Once`, or write `// repeats: <why that is fine>` above it
 ```
 
-**Coding agents** can use `bloody check --json`. Each finding has a file, a line and a message that says what to write. New projects come with an `AGENTS.md` that explains how to add an endpoint.
+**Coding agents** can use `bloody check --json`. Each finding has a file, a line and a message that says what to write. New projects come with an `AGENTS.md` that explains how to add an endpoint. See [the rules](https://onurceri.github.io/bloodyapi/reference/cli/#the-rules) and [working with coding agents](https://onurceri.github.io/bloodyapi/how-to/coding-agents/).
 
 ## What is included
 
 | Package | Holds |
 |---|---|
-| `bloody` | routes, access, input checks, errors, pages, CORS, OpenAPI 3.1 at `/openapi.json`, Swagger UI at `/docs`, and a server that stops cleanly |
-| `bloody.auth` *(optional)* | accounts and sessions in your database, Argon2id passwords, a limit on password guesses |
-| `bloody.once` *(optional)* | idempotency keys: the key, your SQL and the answer share one transaction |
+| [`bloody`](https://onurceri.github.io/bloodyapi/reference/bloody/) | routes, access, input checks, errors, pages, CORS, OpenAPI 3.1 at `/openapi.json`, Swagger UI at `/docs`, and a server that stops cleanly |
+| [`bloody.auth`](https://onurceri.github.io/bloodyapi/reference/auth/) *(optional)* | accounts and sessions in your database, Argon2id passwords, a limit on password guesses |
+| [`bloody.once`](https://onurceri.github.io/bloodyapi/reference/once/) *(optional)* | idempotency keys: the key, your SQL and the answer share one transaction |
 
-Tests call the whole app in memory, database included, with no socket. See [`orders_tests.blood`](examples/shop/orders_tests.blood).
+Tests call the whole app in memory, database included, with no socket. See [testing](https://onurceri.github.io/bloodyapi/tutorial/testing/).
 
 ## Make it yours
 
 The core knows nothing about its add-ons. They use the same openings that you can use.
 
-**Your own sessions.** Leave out `bloody.auth` and provide a layer. Verify a JWT here, or ask another service:
-
-```rust
-layer OwnSessions: bloody.Sessions {
-    fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } {
-        if token == "letmein" { .Some(7) } else { .None }
-    }
-}
-```
-
-**Roles and ownership.** Write a function that returns a type nothing else makes, such as `Admin`. Code that takes an `Admin` cannot run without the check. See [`stock.blood`](examples/shop/stock.blood).
-
-**Anything else over HTTP.** Wrap the app in a layer to add plain routes or change every answer. See [`extend_tests.blood`](examples/shop/extend_tests.blood).
+- **[Your own sessions](https://onurceri.github.io/bloodyapi/how-to/sessions/).** Leave out `bloody.auth` and provide a layer that verifies a JWT or asks another service.
+- **[Roles and ownership](https://onurceri.github.io/bloodyapi/tutorial/roles/).** Write a function that returns a type nothing else makes, such as `Admin`. Code that takes an `Admin` cannot run without the check.
+- **[Anything else over HTTP](https://onurceri.github.io/bloodyapi/how-to/http-routes/).** Wrap the app in a layer to add plain routes or change every answer.
 
 ## Why it is small
 
@@ -187,16 +179,16 @@ Bloody works with Blood 0.0.19, and its API may still change. Know these limits 
 - `bloody.auth` has no password change or reset yet.
 - There are no limits by client address, because Blood does not give handlers that address. Put a proxy in front for this and for TLS.
 - Someone who knows an email can lock its owner out of signing in for up to 15 minutes, by using up the password guesses.
-- Length rules are checked but do not show in the OpenAPI document. Bounds on numbers do.
 - `bloody.Once` covers your database only. It cannot take back an email or a payment.
-- Requests that Blood's server refuses before routing, such as malformed HTTP or a body over its size limit, get plain text without a `code`.
-- `/docs` loads Swagger UI from a CDN.
+
+The documentation has [every limit](https://onurceri.github.io/bloodyapi/about/limits/) and a page on [deploying](https://onurceri.github.io/bloodyapi/how-to/deploying/).
 
 ## Contributing
 
 Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it maps the code and is just as useful to people. Before you open a pull request, run this in the clone:
 
 ```sh
+blood pkg lock
 blood build bloody.cli.main -o .blood/bloody
 .blood/bloody check
 blood run embed.main -- --check
