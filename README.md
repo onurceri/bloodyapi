@@ -170,7 +170,7 @@ layer OwnSessions: bloody.Sessions {
 }
 ```
 
-**Roles and ownership.** Write a function that returns a type only it can make, such as `Admin`. Code that takes an `Admin` cannot run without the check. See [`stock.blood`](examples/shop/stock.blood).
+**Roles and ownership.** Write a function that returns a type nothing else makes, such as `Admin`. Code that takes an `Admin` cannot run without the check. See [`stock.blood`](examples/shop/stock.blood).
 
 **Anything else over HTTP.** Wrap the app in a layer to add plain routes or change every answer. See [`extend_tests.blood`](examples/shop/extend_tests.blood).
 

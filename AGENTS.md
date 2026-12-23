@@ -15,7 +15,7 @@ shape of [examples/shop](examples/shop).
 
 Put the owner in every query (`WHERE id = $id AND user_id = $user`) and answer `404` for someone else's, so ids do not leak.
 
-Check a role with a function that returns a type only it can make, and take that type where the
+Check a role with a function that returns a type nothing else makes, and take that type where the
 check matters; see `examples/shop/stock.blood`.
 
 ## Check your work

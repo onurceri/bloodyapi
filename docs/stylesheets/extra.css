@@ -36,3 +36,11 @@
   width: 1.6rem;
   object-fit: contain;
 }
+
+/* Compiler messages and answers have long lines; wrap them so that their end can be read. */
+.md-typeset .language-text pre > code,
+.md-typeset .language-http pre > code,
+.md-typeset .language-json pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

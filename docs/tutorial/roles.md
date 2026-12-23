@@ -1,7 +1,7 @@
 # Roles and ownership
 
 Bloody has no role system. A check is a function, and the type system makes sure that it ran:
-let it return a type that only it can make, and ask for that type where the check matters.
+let it return a type that nothing else makes, and ask for that type where the check matters.
 
 Create `picks.blood`:
 
