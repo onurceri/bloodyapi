@@ -41,6 +41,14 @@ only if the transaction commits. `enqueue_in` adds a job that waits that many se
 --8<-- "examples/jobs/orders.blood:handler"
 ```
 
+List the route, `Route_for_post_orders(mut call)`, as for any other handler. This one and its runner
+use two tables of their own. To try them as they are, add this migration too, under your next
+version, 5:
+
+```rust
+--8<-- "examples/jobs/main.blood:tables"
+```
+
 In a `bloody.Once` handler, a repeated request adds no second job.
 
 **4. Run them.** Your app has one runner. It gets the job's `id`, `name`, `payload` and `attempt`,
@@ -98,6 +106,7 @@ Run the worker as a second service beside [the API's](deploying.md#a-supervisor)
 [Unit]
 Description=My Bloody API, jobs
 After=myapi.service
+StartLimitIntervalSec=0
 
 [Service]
 User=myapi
@@ -115,7 +124,8 @@ WantedBy=multi-user.target
 
 `SIGTERM` lets the job under way finish, then the worker exits with `0`. `TimeoutStopSec` gives it
 that time. `Restart=on-failure` also starts it again after a job that divides by zero, which ends
-the whole worker but not the API.
+the whole worker but not the API. Without `StartLimitIntervalSec=0`, systemd gives up after five
+restarts in ten seconds, and a few bad jobs can cause that many.
 
 ## Test
 

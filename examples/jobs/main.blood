@@ -22,12 +22,14 @@ pub fn migrations() -> Vec<sql.Migration> {
     [
         bloody.auth.migration(1),
         bloody.once.migration(2),
+        // --8<-- [start:tables]
         sql.Migration {
             version: 3,
             name: "orders",
             up: "CREATE TABLE orders(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), cups INTEGER NOT NULL);
 CREATE TABLE outbox(job INTEGER PRIMARY KEY, line TEXT NOT NULL)",
         },
+        // --8<-- [end:tables]
         // --8<-- [start:migration]
         bloody.jobs.migration(4),
         // --8<-- [end:migration]

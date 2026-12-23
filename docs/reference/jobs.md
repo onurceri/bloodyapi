@@ -93,17 +93,17 @@ stay if the worker dies, so a job that crashes the worker five times says why it
 A failed job stays until you retry or delete it. List them:
 
 ```sql
-SELECT id, name, attempts, error FROM bloody_jobs WHERE attempts >= 5 AND run_at <= unixepoch() * 1000;
+SELECT id, name, attempts, error FROM bloody_jobs WHERE failed = 1;
 ```
 
 Retry them all:
 
 ```sql
-UPDATE bloody_jobs SET attempts = 0, run_at = 0, error = NULL WHERE attempts >= 5 AND run_at <= unixepoch() * 1000;
+UPDATE bloody_jobs SET failed = 0, attempts = 0, run_at = 0, error = NULL WHERE failed = 1;
 ```
 
-`run_at` is in milliseconds since 1970. The second condition leaves out a fifth attempt that is
-still running.
+`run_at` is in milliseconds since 1970. A job whose worker died in the fifth attempt is marked as
+failed when its lease is over.
 
 ## What it does not have
 

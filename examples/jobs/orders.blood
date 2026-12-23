@@ -1,6 +1,7 @@
 /// An order, and the receipt that follows it.
 namespace jobs
 
+// --8<-- [start:handler]
 pub type Cups = u64 where 1 <= self && self <= 100
 
 @derive(Copy, std.Json)
@@ -9,7 +10,6 @@ pub struct NewOrder { pub cups: Cups }
 @derive(Copy, std.Json, sql.Row)
 pub struct Order { pub id: u64, pub cups: u64 }
 
-// --8<-- [start:handler]
 /// What the receipt job is given.
 @derive(Copy, std.Json)
 pub struct Receipt { pub order: u64 }

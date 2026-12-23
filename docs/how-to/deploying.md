@@ -76,6 +76,7 @@ Run the server under something that starts it again. With systemd, for example i
 [Unit]
 Description=My Bloody API
 After=network.target
+StartLimitIntervalSec=0
 
 [Service]
 User=myapi
@@ -91,6 +92,7 @@ WantedBy=multi-user.target
 ```
 
 `Restart=on-failure` restarts after a crash, and not after a clean stop with exit code `0`.
+`StartLimitIntervalSec=0` keeps systemd from giving up after five crashes in ten seconds.
 
 ## The database
 

@@ -13,8 +13,8 @@ pub fn migration(version: i64) -> sql.Migration {
     sql.Migration {
         version,
         name: "bloody_jobs",
-        up: "CREATE TABLE bloody_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, payload TEXT NOT NULL, run_at BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, error TEXT);
-CREATE INDEX bloody_jobs_due ON bloody_jobs(run_at, id) WHERE attempts < 5",
+        up: "CREATE TABLE bloody_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, payload TEXT NOT NULL, run_at BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE INDEX bloody_jobs_due ON bloody_jobs(failed, run_at)",
     }
 }
 
@@ -67,6 +67,29 @@ priv fn wait_ms(attempt: u32) -> Option<i64> {
     }
 }
 
+@derive(Copy, sql.Row)
+priv struct Due { id: u64, run_at: i64, attempts: u32 }
+
+/// Takes the job that has been due longest, until `until`.
+///
+/// It is found by a read of its own. Blood's SQLite scans the whole table when the same lookup is
+/// a subquery of the update, and an idle worker should not take the write lock.
+priv fn claim(until: i64) -> Option<Job> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    loop {
+        let now = now_ms()
+        let found = sql"SELECT id, run_at, attempts FROM bloody_jobs WHERE failed = 0 AND run_at <= $now ORDER BY run_at, id LIMIT 1".query_opt<Due>()?
+        let .Some(due) = found else { break .None }
+        // `run_at` changes when another worker takes the job first. Then look again.
+        if due.attempts >= 5 {
+            // The worker died in the last attempt.
+            let _ = sql"UPDATE bloody_jobs SET failed = 1 WHERE id = ${due.id} AND run_at = ${due.run_at}".exec()?
+            continue
+        }
+        let job = sql"UPDATE bloody_jobs SET run_at = $until, attempts = attempts + 1, error = $UNFINISHED WHERE id = ${due.id} AND run_at = ${due.run_at} RETURNING id, name, payload, attempts AS attempt".returning_opt<Job>()?
+        if job is .Some(_) { break job }
+    }
+}
+
 /// Takes the job that has been due longest, runs it, and removes it when it succeeds. Answers
 /// `false` when none was due. [[work]] calls this in a loop; a test calls it directly.
 ///
@@ -75,11 +98,8 @@ pub fn run_next() -> bool
     needs { sql.Db, std.sys.Clock, std.sys.Stdio, Runner }
     fails { sql.Error }
 {
-    let now = now_ms()
-    let until = now + LEASE_MS
-    // One statement, so that two workers cannot take the same job.
-    let found = sql"UPDATE bloody_jobs SET run_at = $until, attempts = attempts + 1, error = $UNFINISHED WHERE id = (SELECT id FROM bloody_jobs WHERE run_at <= $now AND attempts < 5 ORDER BY run_at, id LIMIT 1) RETURNING id, name, payload, attempts AS attempt".returning_opt<Job>()?
-    let .Some(job) = found else { return false }
+    let until = now_ms() + LEASE_MS
+    let .Some(job) = claim(until)? else { return false }
     let failure: Option<str> = try {
         Runner.run(job)?
         .None
@@ -88,12 +108,13 @@ pub fn run_next() -> bool
     }
     // `run_at = until` leaves the row alone when the lease ran out and another worker has it.
     if failure is .Some(reason) {
-        std.sys.Stdio.eprintln(
-            "jobs: ${job.name} ${job.id}, attempt ${job.attempt} of 5 failed: $reason",
-        )
-        let failed_at = now_ms()
-        let again = failed_at + (wait_ms(job.attempt) ?? 0)
-        let _ = sql"UPDATE bloody_jobs SET run_at = $again, error = $reason WHERE id = ${job.id} AND run_at = $until".exec()?
+        // As JSON text, so that a line break in it cannot start a line of its own.
+        let line: str = std.json.encode("${job.name} ${job.id}: $reason")
+        std.sys.Stdio.eprintln("jobs: attempt ${job.attempt} of 5 failed: $line")
+        let wait = wait_ms(job.attempt)
+        let again = now_ms() + (wait ?? 0)
+        let last: i64 = if wait is .None { 1 } else { 0 }
+        let _ = sql"UPDATE bloody_jobs SET run_at = $again, failed = $last, error = $reason WHERE id = ${job.id} AND run_at = $until".exec()?
     } else {
         let _ = sql"DELETE FROM bloody_jobs WHERE id = ${job.id} AND run_at = $until".exec()?
     }

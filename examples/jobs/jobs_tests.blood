@@ -158,10 +158,10 @@ test "a failed job waits longer each time, and stays after the fifth" {
         assert last_error()? == "no"
 
         // The two statements of the reference page.
-        let failed = sql"SELECT id, attempts, error, run_at FROM bloody_jobs WHERE attempts >= 5 AND run_at <= ${std.sys.Clock.wall().ns / 1_000_000}".query_as<State>()?
+        let failed = sql"SELECT id, attempts, error, run_at FROM bloody_jobs WHERE failed = 1".query_as<State>()?
         assert failed.len() == 1
         sql.exec_script(
-            "UPDATE bloody_jobs SET attempts = 0, run_at = 0, error = NULL WHERE attempts >= 5",
+            "UPDATE bloody_jobs SET failed = 0, attempts = 0, run_at = 0, error = NULL WHERE failed = 1",
         )?
         provide { Succeeds } { assert bloody.jobs.run_next()? }
         assert states()?.len() == 0
@@ -200,7 +200,9 @@ test "a job that kills its worker five times stops, and says why" {
             }
             assert !bloody.jobs.run_next()?
         }
-        assert states()?[0].attempts == 5
+        let failed = sql"SELECT attempts, error, run_at FROM bloody_jobs WHERE failed = 1".query_as<State>()?
+        assert failed.len() == 1
+        assert failed[0].attempts == 5
         assert last_error()? == "the worker stopped before this job finished"
     }
 }
@@ -280,8 +282,27 @@ test "a payload that cannot be read is a failure that does not repeat it" {
         assert last_error()?.contains("order")
         assert !last_error()?.contains("hunter2")
         let log = std.sys.Stdio.CaptureControl.stderr_text()?
-        assert log.contains("jobs: receipt 1, attempt 1 of 5 failed: ")
+        assert log.contains("jobs: attempt 1 of 5 failed: \"receipt 1: ")
         assert !log.contains("hunter2")
+    }
+}
+
+priv layer Breaks: bloody.jobs.Runner {
+    fn run(job: bloody.jobs.Job) fails { bloody.jobs.Failed } {
+        fail bloody.jobs.Failed { reason: "one\ntwo" }
+    }
+}
+
+test "a line break in a reason does not start a line of the log" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Stdio.Capture,
+    } {
+        add("x")?
+        provide { Breaks } { assert bloody.jobs.run_next()? }
+        assert last_error()? == "one\ntwo"
+        assert std.sys.Stdio.CaptureControl.stderr_text()?.trim().split("\n").len() == 1
     }
 }
 
