@@ -12,7 +12,7 @@ priv fn add(name: str, seconds: u32 = 0) needs { sql.Db, std.sys.Clock } fails {
 }
 
 priv fn states() -> Vec<State> needs { sql.Db } fails { sql.Error } {
-    sql"SELECT attempts, error, run_at FROM jobs ORDER BY id".query_as<State>()?
+    sql"SELECT attempts, error, run_at FROM bloody_jobs ORDER BY id".query_as<State>()?
 }
 
 priv fn last_error() -> str needs { sql.Db } fails { sql.Error } {
@@ -30,7 +30,7 @@ priv fn run_and_die() -> bool
     fails { sql.Error }
 {
     sql.exec_script(
-        "CREATE TRIGGER dies BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'dead'); END",
+        "CREATE TRIGGER dies BEFORE DELETE ON bloody_jobs BEGIN SELECT RAISE(ABORT, 'dead'); END",
     )?
     let failure: str = try {
         let _ = bloody.jobs.run_next()?
@@ -158,10 +158,10 @@ test "a failed job waits longer each time, and stays after the fifth" {
         assert last_error()? == "no"
 
         // The two statements of the reference page.
-        let failed = sql"SELECT id, attempts, error, run_at FROM jobs WHERE attempts >= 5 AND run_at <= ${std.sys.Clock.wall().ns / 1_000_000}".query_as<State>()?
+        let failed = sql"SELECT id, attempts, error, run_at FROM bloody_jobs WHERE attempts >= 5 AND run_at <= ${std.sys.Clock.wall().ns / 1_000_000}".query_as<State>()?
         assert failed.len() == 1
         sql.exec_script(
-            "UPDATE jobs SET attempts = 0, run_at = 0, error = NULL WHERE attempts >= 5",
+            "UPDATE bloody_jobs SET attempts = 0, run_at = 0, error = NULL WHERE attempts >= 5",
         )?
         provide { Succeeds } { assert bloody.jobs.run_next()? }
         assert states()?.len() == 0

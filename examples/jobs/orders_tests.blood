@@ -23,7 +23,7 @@ priv fn sign_up() -> str needs { http.App } {
 priv struct Total { n: u64 }
 
 priv fn count(table: str) -> u64 needs { sql.Db } fails { sql.Error } {
-    let jobs = sql"SELECT count(*) AS n FROM jobs".query_one<Total>()?
+    let jobs = sql"SELECT count(*) AS n FROM bloody_jobs".query_one<Total>()?
     let lines = sql"SELECT count(*) AS n FROM outbox".query_one<Total>()?
     if table == "jobs" { jobs.n } else { lines.n }
 }

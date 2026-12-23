@@ -12,7 +12,7 @@ Delivery is **at least once**: a job can run more than once.
 pub fn migration(version: i64) -> sql.Migration
 ```
 
-Creates the table `jobs`. Your app cannot have another table of that name.
+Creates the table `bloody_jobs`.
 
 ## `enqueue` and `enqueue_in`
 
@@ -93,13 +93,13 @@ stay if the worker dies, so a job that crashes the worker five times says why it
 A failed job stays until you retry or delete it. List them:
 
 ```sql
-SELECT id, name, attempts, error FROM jobs WHERE attempts >= 5 AND run_at <= unixepoch() * 1000;
+SELECT id, name, attempts, error FROM bloody_jobs WHERE attempts >= 5 AND run_at <= unixepoch() * 1000;
 ```
 
 Retry them all:
 
 ```sql
-UPDATE jobs SET attempts = 0, run_at = 0, error = NULL WHERE attempts >= 5 AND run_at <= unixepoch() * 1000;
+UPDATE bloody_jobs SET attempts = 0, run_at = 0, error = NULL WHERE attempts >= 5 AND run_at <= unixepoch() * 1000;
 ```
 
 `run_at` is in milliseconds since 1970. The second condition leaves out a fifth attempt that is
