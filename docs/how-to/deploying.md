@@ -99,6 +99,7 @@ local disk that survives a redeploy, and back them up with
 [SQLite's own tools](https://www.sqlite.org/backup.html). Copying the file of a running server
 can give a broken copy.
 
-Run one server for one database. Bloody has no support for several instances.
+Run one server for one database. Bloody has no support for several instances. The
+[job workers](jobs.md#in-production) are separate processes beside it.
 
 Migrations run when the app starts. Never change one that has run.

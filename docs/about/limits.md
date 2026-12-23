@@ -43,6 +43,12 @@ Bloody works with Blood 0.0.19, and its API may still change. Know these before 
 - `bloody.Once` covers your database only. It cannot take back an email or a payment.
 - A kept answer lasts one day.
 
+## Jobs
+
+- [`bloody.jobs`](../reference/jobs.md) runs a job at least once, not exactly once. A job must
+  finish within 5 minutes, and after a crash it waits up to 5 minutes. A slow transaction inside a
+  job stalls the API.
+
 ## The check command
 
 - Its [rules](../reference/cli.md#the-rules) read text, not types.

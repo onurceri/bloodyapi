@@ -32,7 +32,8 @@ behaviour, change the pages in `docs/` too; [contributing](docs/about/contributi
 build them.
 
 Refusals say what to write. Do not weaken a type or a test to get past one.
-Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once`, `bloody.cli`, `shop` and `starter`.
+Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.auth`, `bloody.once`, `bloody.jobs`, `bloody.cli`, `shop`, `jobs` and
+`starter`.
 
 ## Change Bloody
 
@@ -45,6 +46,7 @@ Lint also reports advice about Blood's own packages; only fix `bloody`, `bloody.
 | `bloody/app.blood`, `bloody/serve.blood` | the `http.App`, and running it |
 | `bloody/once.blood`, `once/once.blood` | idempotency keys, and their SQL storage |
 | `bloody/page.blood` | pages |
+| `jobs/jobs.blood` | background jobs; their tests are in `examples/jobs` |
 | `auth/auth.blood` | accounts and sessions |
 | `cli/` | the `bloody` command |
 | `examples/tutorial` | the code of the tutorial and how-to pages |

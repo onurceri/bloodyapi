@@ -4,6 +4,7 @@ Each page answers one question. They assume that you know the [tutorial](../tuto
 
 - [Settings and running](settings.md): port, host, database, shutdown
 - [Deploying](deploying.md): a proxy and a supervisor
+- [Background jobs](jobs.md): work that happens after the answer, in a second process
 - [CORS](cors.md): let a web page on another origin call your app
 - [Your own sessions](sessions.md): such as JWT
 - [Plain routes and every answer](http-routes.md): anything else over HTTP

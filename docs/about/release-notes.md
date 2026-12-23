@@ -9,6 +9,9 @@ The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repos
 - `bloody.auth.routes` adds it. An app that already has its own `PUT /password` then has two,
   which is a route conflict: remove yours, or list the `bloody.auth` routes you want by name.
 - There is still no password reset.
+- A new optional package, `bloody.jobs`: background jobs written to your SQLite database in the
+  same transaction as your data, run at least once by a second process of your program, with five
+  attempts. See [background jobs](../how-to/jobs.md). `examples/jobs` shows it.
 
 ## 0.4.3 (2026-12-23)
 
