@@ -16,13 +16,26 @@ pub layer Shop: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
     fn routes(mut call: bloody.Call) {
         all_routes(mut call)
         // A handler that takes `bloody.Once` runs here, in one transaction with its answer.
-        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
+        bloody.once.transact(mut call, |tx, mut again| {
+            provide { sql.InTx(tx) } { all_routes(mut again) }
+        })
     }
 }
 
 // --8<-- [start:serve]
 /// Serves the app. `DATABASE` is its file, `shop.db` when unset; see `bloody.serve` for the rest.
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+pub fn main() -> u8
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Random,
+        std.sys.Fs,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
     let file: str = std.sys.Env.var("DATABASE") ?? "shop.db"
     try {
         provide { sql.sqlite.Open(file, .{}) } {

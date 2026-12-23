@@ -11,7 +11,9 @@ pub layer WithRobots: http.App needs { http.App } {
         b.add(.Get, "/robots.txt", bloody.OWN_ROUTES + ROBOTS)?
     }
     fn handle(mut req: http.Request) -> http.Response {
-        if req.match_status == 200 && req.route_id == bloody.OWN_ROUTES + ROBOTS { return http.Response.text(200, "User-agent: *") }
+        if req.match_status == 200 && req.route_id == bloody.OWN_ROUTES + ROBOTS {
+            return http.Response.text(200, "User-agent: *")
+        }
         http.App.handle(mut req)
     }
 }
@@ -29,7 +31,17 @@ pub layer NoSniff: http.App needs { http.App } {
 
 // --8<-- [start:serve]
 /// Serves the app with a plain route, one more header, and one web origin let in.
-pub fn serve_for_web() -> u8 needs { bloody.Api, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+pub fn serve_for_web() -> u8
+    needs {
+        bloody.Api,
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
     provide { bloody.App("tutorial", "0.1.0") } {
         provide { bloody.Cors("https://app.example") } {
             provide { WithRobots } {

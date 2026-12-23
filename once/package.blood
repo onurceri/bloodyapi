@@ -3,7 +3,10 @@ Package {
     name: "bloody.once"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
-        Dep { name: "bloody", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep {
+            name: "bloody",
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
     ]
 }

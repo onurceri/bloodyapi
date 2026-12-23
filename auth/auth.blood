@@ -67,7 +67,9 @@ CREATE TABLE sign_in_attempts(email TEXT PRIMARY KEY, attempts INTEGER NOT NULL,
 }
 
 /// Adds the endpoints below to an app's routes.
-pub fn routes(mut call: bloody.Call) needs { bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
+pub fn routes(
+    mut call: bloody.Call,
+) needs { bloody.Sessions, sql.Db, std.sys.Clock, std.sys.Random } {
     Route_for_post_users(mut call)
     Route_for_post_sessions(mut call)
     Route_for_delete_sessions(mut call)
@@ -98,7 +100,11 @@ pub fn post_sessions(_access: bloody.Public, input: SignIn) -> Session
     count_attempt(email)?
     let found = sql"SELECT id, salt, password_hash FROM users WHERE email = $email".query_opt<Account>()?
     // An unknown email costs the same work, so timing does not tell which emails exist.
-    let account = found ?? Account { id: 0, salt: "00000000000000000000000000000000", password_hash: "" }
+    let account = found ?? Account {
+        id: 0,
+        salt: "00000000000000000000000000000000",
+        password_hash: "",
+    }
     let hash = hash_password(input.password, account.salt)?
     if !same(hash, account.password_hash) { fail AuthError.WrongCredentials }
     let _ = sql"DELETE FROM sign_in_attempts WHERE email = $email".exec()?
@@ -130,7 +136,10 @@ priv struct Id { id: u64 }
 @derive(sql.Row)
 priv struct Account { id: u64, salt: str, password_hash: str }
 
-priv fn open_session(user: u64) -> Session needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bloody.Unavailable, sql.Error } {
+priv fn open_session(user: u64) -> Session
+    needs { sql.Db, std.sys.Clock, std.sys.Random }
+    fails { bloody.Unavailable, sql.Error }
+{
     let token = std.enc.hex_str(random(32)?.view_of())
     let hash = token_hash(token)
     let now = std.sys.Clock.wall().ns / 1_000_000_000
@@ -167,7 +176,9 @@ priv fn clean_email(email: str) -> str fails { AuthError } {
 }
 
 priv fn random(n: u64) -> Vec<u8> needs { std.sys.Random } fails { bloody.Unavailable } {
-    try { std.sys.Random.bytes(n)? } catch {
+    try {
+        std.sys.Random.bytes(n)?
+    } catch {
         _ => fail bloody.Unavailable { reason: "the system gave no random bytes" },
     }
 }
@@ -175,7 +186,9 @@ priv fn random(n: u64) -> Vec<u8> needs { std.sys.Random } fails { bloody.Unavai
 priv fn hash_password(password: str, salt: str) -> str fails { bloody.Unavailable } {
     let secret: [u8] = password
     let salted: [u8] = salt
-    let tag: Vec<u8> = try { std.crypto.argon2id(secret, salted, MEM_KIB, PASSES, LANES, 32)? } catch {
+    let tag: Vec<u8> = try {
+        std.crypto.argon2id(secret, salted, MEM_KIB, PASSES, LANES, 32)?
+    } catch {
         err => fail bloody.Unavailable { reason: std.text.show(err) },
     }
     std.enc.hex_str(tag.view_of())

@@ -26,10 +26,11 @@ pub enum EntryError {
 // --8<-- [start:put]
 /// Put a book on your list
 @derive(bloody.Route)
-pub fn put_entries_by_book(user: bloody.CurrentUser, book: u64, input: NewEntry) -> Entry
-    needs { sql.Db }
-    fails { BookError, sql.Error }
-{
+pub fn put_entries_by_book(
+    user: bloody.CurrentUser,
+    book: u64,
+    input: NewEntry,
+) -> Entry needs { sql.Db } fails { BookError, sql.Error } {
     let found = find_book(book)?
     let note: str = input.note
     // A repeat writes the same row again, so `PUT` is safe to repeat without more work.
@@ -41,10 +42,10 @@ pub fn put_entries_by_book(user: bloody.CurrentUser, book: u64, input: NewEntry)
 // --8<-- [start:get]
 /// Read one book on your list
 @derive(bloody.Route)
-pub fn get_entries_by_book(user: bloody.CurrentUser, book: u64) -> Entry
-    needs { sql.Db }
-    fails { EntryError, sql.Error }
-{
+pub fn get_entries_by_book(
+    user: bloody.CurrentUser,
+    book: u64,
+) -> Entry needs { sql.Db } fails { EntryError, sql.Error } {
     let found = sql"SELECT book, note FROM entries WHERE book = $book AND user_id = ${user.id()}".query_opt<Entry>()?
     let .Some(entry) = found else { fail EntryError.NotListed }
     entry
@@ -52,7 +53,10 @@ pub fn get_entries_by_book(user: bloody.CurrentUser, book: u64) -> Entry
 
 /// Take a book off your list
 @derive(bloody.Route)
-pub fn delete_entries_by_book(user: bloody.CurrentUser, book: u64) needs { sql.Db } fails { EntryError, sql.Error } {
+pub fn delete_entries_by_book(
+    user: bloody.CurrentUser,
+    book: u64,
+) needs { sql.Db } fails { EntryError, sql.Error } {
     let gone = sql"DELETE FROM entries WHERE book = $book AND user_id = ${user.id()}".exec()?
     if gone == 0 { fail EntryError.NotListed }
 }
@@ -61,10 +65,10 @@ pub fn delete_entries_by_book(user: bloody.CurrentUser, book: u64) needs { sql.D
 // --8<-- [start:list]
 /// List your books
 @derive(bloody.Route)
-pub fn get_entries(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Entry>
-    needs { sql.Db }
-    fails { sql.Error }
-{
+pub fn get_entries(
+    user: bloody.CurrentUser,
+    page: bloody.Page,
+) -> bloody.Items<Entry> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT book, note FROM entries WHERE user_id = ${user.id()} AND book > ${page.after} ORDER BY book LIMIT ${page.limit()}".query_as<Entry>()?
     bloody.Items.of(move rows, page, |entry| entry.book)
 }

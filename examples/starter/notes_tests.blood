@@ -1,7 +1,13 @@
 /// The whole app in memory: real SQL, a clock the test controls, and no socket.
 namespace starter
 
-fn ask(method: http.Method, target: str, token: str, body: str = "", key: str = "") -> http.Response needs { http.App } {
+fn ask(
+    method: http.Method,
+    target: str,
+    token: str,
+    body: str = "",
+    key: str = "",
+) -> http.Response needs { http.App } {
     let headers: str = "Authorization: Bearer ${token}\r\n"
     if key != "" { headers.push("Idempotency-Key: ${key}\r\n") }
     http.call(method, target, headers, body)
@@ -11,13 +17,20 @@ fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
 
 /// Creates an account and returns its session token.
 fn sign_up(email: str) -> str needs { http.App } {
-    let body = text(http.call(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"))
+    let body = text(
+        http.call(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"),
+    )
     let parts = body.split("\"token\":\"")
     if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
 }
 
 test "a note is written once and read, listed and deleted by its owner" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("starter", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -25,7 +38,9 @@ test "a note is written once and read, listed and deleted by its owner" {
                 assert made.status == 201
                 assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
                 assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
-                assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
+                assert text(
+                    ask(.Get, "/notes", ada),
+                ) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
                 assert ask(.Delete, "/notes/1", ada).status == 204
                 assert ask(.Get, "/notes/1", ada).status == 404
             }
@@ -34,7 +49,12 @@ test "a note is written once and read, listed and deleted by its owner" {
 }
 
 test "strangers and other users cannot reach a note" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("starter", "0.1.0") } {
                 let ada = sign_up("ada@example.com")

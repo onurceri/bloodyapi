@@ -31,7 +31,12 @@ pub struct Receipt {
 /// Send a review
 @derive(bloody.Route)
 pub fn post_reviews(_access: bloody.Public, input: NewReview) -> Receipt {
-    Receipt { title: input.title.clone(), stars: input.stars, genre: input.genre, has_note: input.note is .Some(_) }
+    Receipt {
+        title: input.title.clone(),
+        stars: input.stars,
+        genre: input.genre,
+        has_note: input.note is .Some(_),
+    }
 }
 // --8<-- [end:post]
 

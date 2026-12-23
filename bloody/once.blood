@@ -20,11 +20,20 @@ pub service Replies {
 @derive(Copy, Eq)
 priv enum OnceStage { Unused, Waiting, Open }
 
-pub fn begin_once(mut call: Call, user: CurrentUser) -> Once needs { Replies } fails { http.Answered } {
+pub fn begin_once(
+    mut call: Call,
+    user: CurrentUser,
+) -> Once needs { Replies } fails { http.Answered } {
     let .Some(req) = call.request else { fail http.Answered { answer: http.Response.status(500) } }
     let key: str = (req.header("Idempotency-Key") ?? "").trim()
     if key.len() == 0 || key.len() > 255 {
-        fail http.Answered { answer: problem(422, "bad_input", "Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make") }
+        fail http.Answered {
+            answer: problem(
+                422,
+                "bad_input",
+                "Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make",
+            ),
+        }
     }
     if call.once_stage != .Open {
         // Nothing has been done yet: the app visits this route again inside a transaction.
@@ -35,14 +44,20 @@ pub fn begin_once(mut call: Call, user: CurrentUser) -> Once needs { Replies } f
     let target: str = std.bytes.to_str(req.path()) ?? ""
     let query: str = std.bytes.to_str(req.query()) ?? ""
     let request = "${std.text.show(req.method())} ${target}?${query} ${std.enc.hex_str(body)}"
-    let found: Option<Kept> = try { Replies.find(user.id, key)? } catch {
+    let found: Option<Kept> = try {
+        Replies.find(user.id, key)?
+    } catch {
         Unavailable { reason } => fail http.Answered { answer: unavailable(mut call, reason) },
     }
     if found is .Some(first) {
         if first.request != request {
-            fail http.Answered { answer: problem(422, "key_reused", "this key was used for a different request") }
+            fail http.Answered {
+                answer: problem(422, "key_reused", "this key was used for a different request"),
+            }
         }
-        let again = http.Response.text(first.status, move first.body.clone()).with_content_type("application/json")
+        let again = http.Response.text(first.status, move first.body.clone()).with_content_type(
+            "application/json",
+        )
         fail http.Answered { answer: again.with_header("Idempotency-Replayed", "true") }
     }
     call.once_user = user.id
@@ -55,7 +70,11 @@ pub fn begin_once(mut call: Call, user: CurrentUser) -> Once needs { Replies } f
 /// transaction is rolled back, so the key is free again.
 pub fn answer_once(mut call: Call, move reply: http.Response) needs { Replies } {
     if call.once_key == "" || reply.status >= 400 { answer(mut call, move reply); return }
-    let kept = Kept { request: call.once_request.clone(), status: reply.status, body: std.bytes.to_str(reply.body.as_bytes()) ?? "" }
+    let kept = Kept {
+        request: call.once_request.clone(),
+        status: reply.status,
+        body: std.bytes.to_str(reply.body.as_bytes()) ?? "",
+    }
     try {
         Replies.keep(call.once_user, call.once_key, kept)?
         answer(mut call, move reply)

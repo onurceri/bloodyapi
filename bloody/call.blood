@@ -37,7 +37,18 @@ pub struct Call {
 
 /// The app's endpoints, in the order it lists them.
 pub fn endpoints() -> Vec<Endpoint> needs { Api } {
-    let call = Call { request: .None, wanted: 0, at: 0, endpoints: [], reply: .None, fault: "", once_key: "", once_user: 0, once_request: "", once_stage: .Unused }
+    let call = Call {
+        request: .None,
+        wanted: 0,
+        at: 0,
+        endpoints: [],
+        reply: .None,
+        fault: "",
+        once_key: "",
+        once_user: 0,
+        once_request: "",
+        once_stage: .Unused,
+    }
     Api.routes(mut call)
     let Call { endpoints, .. } = move call
     endpoints
@@ -46,16 +57,35 @@ pub fn endpoints() -> Vec<Endpoint> needs { Api } {
 /// The route's answer, and why the server failed when it did.
 priv fn run(mut req: http.Request) -> (http.Response, str) needs { Api } {
     let owned = http.Request {
-        head: req.head, body_span: req.body_span, trailers: req.trailers, params: req.params,
-        param_count: req.param_count, route_id: req.route_id, match_status: req.match_status,
+        head: req.head,
+        body_span: req.body_span,
+        trailers: req.trailers,
+        params: req.params,
+        param_count: req.param_count,
+        route_id: req.route_id,
+        match_status: req.match_status,
         rx: std.mem.replace(mut req.rx, move std.bytes.Bytes.with_capacity(0)),
     }
-    let call = Call { request: .Some(move owned), wanted: req.route_id, at: 0, endpoints: [], reply: .None, fault: "", once_key: "", once_user: 0, once_request: "", once_stage: .Unused }
+    let call = Call {
+        request: .Some(move owned),
+        wanted: req.route_id,
+        at: 0,
+        endpoints: [],
+        reply: .None,
+        fault: "",
+        once_key: "",
+        once_user: 0,
+        once_request: "",
+        once_stage: .Unused,
+    }
     Api.routes(mut call)
     let Call { request, reply, fault, once_stage, .. } = move call
     if move request is .Some(r) { req.rx = http.Request.into_rx(move r) }
     if once_stage == .Waiting {
-        return (problem(500, "internal", "the server could not answer; try again later"), "this handler takes `bloody.Once`, but the app's routes never call `bloody.once.transact`")
+        return (
+            problem(500, "internal", "the server could not answer; try again later"),
+            "this handler takes `bloody.Once`, but the app's routes never call `bloody.once.transact`"
+        )
     }
     let answered: http.Response = match move reply {
         .Some(r) => r,
@@ -125,7 +155,9 @@ pub fn query_of<T: Query>(call: Call) -> T fails { http.Answered } {
     try {
         bloody.Query.from_query(text)?
     } catch {
-        BadInput { field, expected, found } => fail http.Answered { answer: bad_input(field, expected, found) },
+        BadInput { field, expected, found } => fail http.Answered {
+            answer: bad_input(field, expected, found),
+        },
     }
 }
 
@@ -139,9 +171,13 @@ pub fn path_number(call: Call, slot: u64, name: str) -> u64 fails { http.Answere
     let number: u64 = try {
         std.num.parse_u64(text)?
     } catch {
-        std.Malformed { .. } | std.Overflow => fail http.Answered { answer: bad_input(name, "a whole number", text) },
+        std.Malformed { .. } | std.Overflow => fail http.Answered {
+            answer: bad_input(name, "a whole number", text),
+        },
     }
-    if number > MAX_ID { fail http.Answered { answer: bad_input(name, "a whole number up to ${MAX_ID}", text) } }
+    if number > MAX_ID {
+        fail http.Answered { answer: bad_input(name, "a whole number up to ${MAX_ID}", text) }
+    }
     number
 }
 

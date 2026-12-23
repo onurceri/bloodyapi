@@ -18,10 +18,11 @@ pub struct Log {
 
 /// Record pages you read
 @derive(bloody.Route)
-pub fn post_logs(user: bloody.CurrentUser, _once: bloody.Once, input: NewLog) -> Log
-    needs { sql.Db }
-    fails { BookError, sql.Error }
-{
+pub fn post_logs(
+    user: bloody.CurrentUser,
+    _once: bloody.Once,
+    input: NewLog,
+) -> Log needs { sql.Db } fails { BookError, sql.Error } {
     let book: u64 = input.book
     let pages: u64 = input.pages
     let _ = find_book(book)?

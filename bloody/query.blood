@@ -10,7 +10,16 @@ pub struct BadInput {
     pub found: str,
 }
 
-@deriver(derive_query, uses: [query_text, query_number, bad_number, BadInput, query_has, query_bool, optional_number, optional_text])
+@deriver(derive_query, uses: [
+    query_text,
+    query_number,
+    bad_number,
+    BadInput,
+    query_has,
+    query_bool,
+    optional_number,
+    optional_text,
+])
 pub trait Query {
     fn from_query(query: str) -> Self fails { BadInput }
 }
@@ -19,13 +28,24 @@ pub fn query_text(query: str, name: str) -> str fails { BadInput } {
     try {
         std.url.query_param(query, name)?
     } catch {
-        std.NotFound {} => fail BadInput { field: name.clone(), expected: "a value", found: "nothing" },
-        std.Malformed { .. } => fail BadInput { field: name.clone(), expected: "percent-encoded UTF-8", found: "malformed text" },
+        std.NotFound {} => fail BadInput {
+            field: name.clone(),
+            expected: "a value",
+            found: "nothing",
+        },
+        std.Malformed { .. } => fail BadInput {
+            field: name.clone(),
+            expected: "percent-encoded UTF-8",
+            found: "malformed text",
+        },
     }
 }
 
 pub fn query_has(query: str, name: str) -> bool {
-    try { let _ = std.url.query_param(query, name)?; true } catch {
+    try {
+        let _ = std.url.query_param(query, name)?
+        true
+    } catch {
         std.NotFound {} => false,
         std.Malformed { .. } => true,
     }
@@ -36,10 +56,24 @@ pub fn query_number(query: str, name: str) -> u64 fails { BadInput } {
     let number: u64 = try {
         std.num.parse_u64(text)?
     } catch {
-        std.Malformed { .. } => fail BadInput { field: name.clone(), expected: "a whole number", found: text.clone() },
-        std.Overflow => fail BadInput { field: name.clone(), expected: "a whole number up to ${MAX_ID}", found: text.clone() },
+        std.Malformed { .. } => fail BadInput {
+            field: name.clone(),
+            expected: "a whole number",
+            found: text.clone(),
+        },
+        std.Overflow => fail BadInput {
+            field: name.clone(),
+            expected: "a whole number up to ${MAX_ID}",
+            found: text.clone(),
+        },
     }
-    if number > MAX_ID { fail BadInput { field: name.clone(), expected: "a whole number up to ${MAX_ID}", found: text.clone() } }
+    if number > MAX_ID {
+        fail BadInput {
+            field: name.clone(),
+            expected: "a whole number up to ${MAX_ID}",
+            found: text.clone(),
+        }
+    }
     number
 }
 
@@ -48,7 +82,11 @@ pub fn query_bool(query: str, name: str) -> bool fails { BadInput } {
     match text {
         "true" => true,
         "false" => false,
-        _ => fail BadInput { field: name.clone(), expected: "`true` or `false`", found: text.clone() },
+        _ => fail BadInput {
+            field: name.clone(),
+            expected: "`true` or `false`",
+            found: text.clone(),
+        },
     }
 }
 
@@ -88,7 +126,12 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     for f in fields {
         let key = std.meta.str_lit(mut b, f.name)
         let value: std.meta.Expr = if f.refined is .Some(r) {
-            if !std.meta.is_u64(s, r.base) { fail refuse(f.name, "`bloody.Query` reads refined `u64` fields so far; `${f.name}` has another base") }
+            if !std.meta.is_u64(s, r.base) {
+                fail refuse(
+                    f.name,
+                    "`bloody.Query` reads refined `u64` fields so far; `${f.name}` has another base",
+                )
+            }
             let std.meta.TyNode.Named { def, .. } = std.meta.ty_node(s, f.ty) else {
                 fail refuse(f.name, "`${f.name}` has a rule but no named type")
             }
@@ -106,21 +149,33 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             let read_bool = s.uses[5]
             quote { $read_bool($query, $key)? }
         } else if std.meta.instance_item(s, f.ty, "std.Option") is .Some(inner) {
-            let read = if std.meta.is_u64(s, inner) { s.uses[6] } else if std.meta.is_str(s, inner) { s.uses[7] } else {
+            let read = if std.meta.is_u64(s, inner) {
+                s.uses[6]
+            } else if std.meta.is_str(s, inner) {
+                s.uses[7]
+            } else {
                 fail refuse(f.name, "an optional query value is `Option<str>` or `Option<u64>`")
             }
             quote { $read($query, $key)? }
         } else {
-            fail refuse(f.name, "`bloody.Query` reads `str`, `u64`, `bool`, `Option<str>` and `Option<u64>`")
+            fail refuse(
+                f.name,
+                "`bloody.Query` reads `str`, `u64`, `bool`, `Option<str>` and `Option<u64>`",
+            )
         }
         let filled: std.meta.Expr = match f.default {
             .Required => value,
             .Computed => fail refuse(f.name, "`${f.name}` needs a literal default, such as `= 20`"),
             .Literal { value: default } => {
-                let plain = std.meta.push_expr(mut b, std.meta.ExprNode.Lit { lit: default.clone() })
-                let absent = if f.refined is .Some(_) && std.meta.ty_node(s, f.ty) is std.meta.TyNode.Named { def, .. } {
+                let plain = std.meta.push_expr(mut b, std.meta.ExprNode.Lit {
+                    lit: default.clone(),
+                })
+                let absent = if f.refined is .Some(_)
+                    && std.meta.ty_node(s, f.ty) is std.meta.TyNode.Named { def, .. } {
                     std.meta.refined_value(mut b, def, plain)
-                } else { plain }
+                } else {
+                    plain
+                }
                 quote { if $has($query, $key) { $value } else { $absent } }
             },
         }

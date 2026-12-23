@@ -21,7 +21,9 @@ pub layer Routes: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
     fn routes(mut call: bloody.Call) {
         all_routes(mut call)
         // A handler that takes `bloody.Once` runs here, in one transaction with its answer.
-        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
+        bloody.once.transact(mut call, |tx, mut again| {
+            provide { sql.InTx(tx) } { all_routes(mut again) }
+        })
     }
 }
 
@@ -40,7 +42,18 @@ CREATE INDEX notes_by_user ON notes(user_id, id)",
 }
 
 /// Serves the app. `DATABASE` is its file, `app.db` when unset; see `bloody.serve` for the rest.
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+pub fn main() -> u8
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Random,
+        std.sys.Fs,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
     let file: str = std.sys.Env.var("DATABASE") ?? "app.db"
     try {
         provide { sql.sqlite.Open(file, .{}) } {
@@ -79,21 +92,33 @@ pub enum NoteError {
 
 /// Write a note
 @derive(bloody.Route)
-pub fn post_notes(user: bloody.CurrentUser, _once: bloody.Once, input: NewNote) -> Note needs { sql.Db } fails { sql.Error } {
+pub fn post_notes(
+    user: bloody.CurrentUser,
+    _once: bloody.Once,
+    input: NewNote,
+) -> Note needs { sql.Db } fails { sql.Error } {
     sql"INSERT INTO notes(user_id, text) VALUES(${user.id()}, ${input.text}) RETURNING id, text".returning_one<Note>()?
 }
 
 /// List your notes
 @derive(bloody.Route)
-pub fn get_notes(user: bloody.CurrentUser, page: bloody.Page) -> bloody.Items<Note> needs { sql.Db } fails { sql.Error } {
+pub fn get_notes(
+    user: bloody.CurrentUser,
+    page: bloody.Page,
+) -> bloody.Items<Note> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT id, text FROM notes WHERE user_id = ${user.id()} AND id > ${page.after} ORDER BY id LIMIT ${page.limit()}".query_as<Note>()?
     bloody.Items.of(move rows, page, |note| note.id)
 }
 
 /// Read one of your notes
 @derive(bloody.Route)
-pub fn get_notes_by_id(user: bloody.CurrentUser, id: u64) -> Note needs { sql.Db } fails { NoteError, sql.Error } {
-    let .Some(note) = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()? else {
+pub fn get_notes_by_id(
+    user: bloody.CurrentUser,
+    id: u64,
+) -> Note needs { sql.Db } fails { NoteError, sql.Error } {
+    let .Some(
+        note,
+    ) = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()? else {
         fail NoteError.NoSuchNote
     }
     note
@@ -101,7 +126,10 @@ pub fn get_notes_by_id(user: bloody.CurrentUser, id: u64) -> Note needs { sql.Db
 
 /// Delete one of your notes
 @derive(bloody.Route)
-pub fn delete_notes_by_id(user: bloody.CurrentUser, id: u64) needs { sql.Db } fails { NoteError, sql.Error } {
+pub fn delete_notes_by_id(
+    user: bloody.CurrentUser,
+    id: u64,
+) needs { sql.Db } fails { NoteError, sql.Error } {
     let gone = sql"DELETE FROM notes WHERE id = $id AND user_id = ${user.id()}".exec()?
     if gone == 0 { fail NoteError.NoSuchNote }
 }
@@ -109,7 +137,13 @@ pub fn delete_notes_by_id(user: bloody.CurrentUser, id: u64) needs { sql.Db } fa
         ("notes_tests.blood", r##"/// The whole app in memory: real SQL, a clock the test controls, and no socket.
 namespace starter
 
-fn ask(method: http.Method, target: str, token: str, body: str = "", key: str = "") -> http.Response needs { http.App } {
+fn ask(
+    method: http.Method,
+    target: str,
+    token: str,
+    body: str = "",
+    key: str = "",
+) -> http.Response needs { http.App } {
     let headers: str = "Authorization: Bearer ${token}\r\n"
     if key != "" { headers.push("Idempotency-Key: ${key}\r\n") }
     http.call(method, target, headers, body)
@@ -119,13 +153,20 @@ fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
 
 /// Creates an account and returns its session token.
 fn sign_up(email: str) -> str needs { http.App } {
-    let body = text(http.call(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"))
+    let body = text(
+        http.call(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"),
+    )
     let parts = body.split("\"token\":\"")
     if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
 }
 
 test "a note is written once and read, listed and deleted by its owner" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("starter", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -133,7 +174,9 @@ test "a note is written once and read, listed and deleted by its owner" {
                 assert made.status == 201
                 assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
                 assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
-                assert text(ask(.Get, "/notes", ada)) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
+                assert text(
+                    ask(.Get, "/notes", ada),
+                ) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
                 assert ask(.Delete, "/notes/1", ada).status == 204
                 assert ask(.Get, "/notes/1", ada).status == 404
             }
@@ -142,7 +185,12 @@ test "a note is written once and read, listed and deleted by its owner" {
 }
 
 test "strangers and other users cannot reach a note" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("starter", "0.1.0") } {
                 let ada = sign_up("ada@example.com")

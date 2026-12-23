@@ -1,7 +1,12 @@
 /// The whole app in memory: real SQL, a clock the test moves, and no socket.
 namespace shop
 
-fn ask(method: http.Method, target: str, token: str = "", body: str = "") -> http.Response needs { http.App } {
+fn ask(
+    method: http.Method,
+    target: str,
+    token: str = "",
+    body: str = "",
+) -> http.Response needs { http.App } {
     let headers: str = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
     http.call(method, target, headers, body)
 }
@@ -11,7 +16,12 @@ fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
 /// Places an order under an idempotency key.
 fn buy(token: str, key: str, item: str, quantity: u64) -> http.Response needs { http.App } {
     let body = "{\"item\":\"${item}\",\"quantity\":${quantity}}"
-    http.call(.Post, "/orders", "Authorization: Bearer ${token}\r\nIdempotency-Key: ${key}\r\n", body)
+    http.call(
+        .Post,
+        "/orders",
+        "Authorization: Bearer ${token}\r\nIdempotency-Key: ${key}\r\n",
+        body,
+    )
 }
 
 /// Creates an account and returns its session token.
@@ -26,7 +36,12 @@ fn token_in(body: str) -> str {
 }
 
 test "an order is stored for the user who placed it" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -42,7 +57,12 @@ test "an order is stored for the user who placed it" {
 }
 
 test "another user's order is not found or listed" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -56,29 +76,56 @@ test "another user's order is not found or listed" {
 }
 
 test "stock never goes below zero" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
                 assert buy(ada, "k3", "coffee", 1).status == 201
                 let r = buy(ada, "k4", "coffee", 1)
                 assert r.status == 409
-                assert text(r).contains("\"code\":\"out_of_stock\",\"detail\":\"The item has no stock left.\"")
+                assert text(r).contains(
+                    "\"code\":\"out_of_stock\",\"detail\":\"The item has no stock left.\"",
+                )
             }
         }
     }
 }
 
 test "a wrong password and an unknown email get the same answer" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let _ = sign_up("ada@example.com")
-                let wrong = ask(.Post, "/sessions", "", "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}")
-                let unknown = ask(.Post, "/sessions", "", "{\"email\":\"eve@example.com\",\"password\":\"correct horse\"}")
+                let wrong = ask(
+                    .Post,
+                    "/sessions",
+                    "",
+                    "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}",
+                )
+                let unknown = ask(
+                    .Post,
+                    "/sessions",
+                    "",
+                    "{\"email\":\"eve@example.com\",\"password\":\"correct horse\"}",
+                )
                 assert wrong.status == 401
                 assert text(wrong) == text(unknown)
-                let right = ask(.Post, "/sessions", "", "{\"email\":\"ADA@example.com\",\"password\":\"correct horse\"}")
+                let right = ask(
+                    .Post,
+                    "/sessions",
+                    "",
+                    "{\"email\":\"ADA@example.com\",\"password\":\"correct horse\"}",
+                )
                 assert right.status == 201
                 assert ask(.Get, "/orders?size=1&after=0", token_in(text(right))).status == 200
             }
@@ -87,14 +134,34 @@ test "a wrong password and an unknown email get the same answer" {
 }
 
 test "an email holds one account" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let _ = sign_up("ada@example.com")
-                let again = ask(.Post, "/users", "", "{\"email\":\"Ada@Example.com\",\"password\":\"another password\"}")
+                let again = ask(
+                    .Post,
+                    "/users",
+                    "",
+                    "{\"email\":\"Ada@Example.com\",\"password\":\"another password\"}",
+                )
                 assert again.status == 409
-                assert ask(.Post, "/users", "", "{\"email\":\"nobody\",\"password\":\"correct horse\"}").status == 422
-                let short = ask(.Post, "/users", "", "{\"email\":\"bob@example.com\",\"password\":\"short\"}")
+                assert ask(
+                    .Post,
+                    "/users",
+                    "",
+                    "{\"email\":\"nobody\",\"password\":\"correct horse\"}",
+                ).status == 422
+                let short = ask(
+                    .Post,
+                    "/users",
+                    "",
+                    "{\"email\":\"bob@example.com\",\"password\":\"short\"}",
+                )
                 assert short.status == 422
                 assert text(short).contains("\"detail\":\"password: expected Password\"")
             }
@@ -103,16 +170,25 @@ test "an email holds one account" {
 }
 
 test "a session ends by signing out and by age" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let first = sign_up("ada@example.com")
                 assert ask(.Delete, "/sessions", first).status == 204
                 assert ask(.Get, "/orders?size=1&after=0", first).status == 401
                 let second = sign_up("bob@example.com")
-                std.sys.Clock.TestControl.advance(std.time.Duration { ns: 29 * 86400 * 1_000_000_000 })
+                std.sys.Clock.TestControl.advance(std.time.Duration {
+                    ns: 29 * 86400 * 1_000_000_000,
+                })
                 assert ask(.Get, "/orders?size=1&after=0", second).status == 200
-                std.sys.Clock.TestControl.advance(std.time.Duration { ns: 2 * 86400 * 1_000_000_000 })
+                std.sys.Clock.TestControl.advance(std.time.Duration {
+                    ns: 2 * 86400 * 1_000_000_000,
+                })
                 assert ask(.Get, "/orders?size=1&after=0", second).status == 401
             }
         }
@@ -120,7 +196,12 @@ test "a session ends by signing out and by age" {
 }
 
 test "the database keeps no password and no token" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let token = sign_up("ada@example.com")
@@ -134,7 +215,12 @@ test "the database keeps no password and no token" {
 }
 
 test "access is checked before the body, and bad input is named" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let none = ask(.Post, "/orders", "", "not json")
@@ -143,10 +229,14 @@ test "access is checked before the body, and bad input is named" {
                 let ada = sign_up("ada@example.com")
                 let body = buy(ada, "k5", "tea", 500)
                 assert body.status == 422
-                assert text(body).contains("\"code\":\"bad_input\",\"detail\":\"quantity: expected Quantity (1 <= self && self <= 100)\"")
+                assert text(body).contains(
+                    "\"code\":\"bad_input\",\"detail\":\"quantity: expected Quantity (1 <= self && self <= 100)\"",
+                )
                 let query = ask(.Get, "/orders?size=500&after=0", ada)
                 assert query.status == 422
-                assert text(query).contains("size: expected PageSize (1 <= self && self <= 100), found 500")
+                assert text(query).contains(
+                    "size: expected PageSize (1 <= self && self <= 100), found 500",
+                )
                 assert ask(.Get, "/orders/one", ada).status == 422
             }
         }
@@ -154,7 +244,12 @@ test "access is checked before the body, and bad input is named" {
 }
 
 test "a database failure is logged and not explained to the caller" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -163,7 +258,9 @@ test "a database failure is logged and not explained to the caller" {
                 assert r.status == 500
                 assert text(r).contains("\"code\":\"internal\"")
                 assert !text(r).contains("orders")
-                let log = std.bytes.to_str(std.sys.Stdio.CaptureControl.stderr_bytes().view_of()) ?? ""
+                let log = std.bytes.to_str(
+                    std.sys.Stdio.CaptureControl.stderr_bytes().view_of(),
+                ) ?? ""
                 assert log.contains("bloody: /orders: ")
             }
         }
@@ -171,7 +268,12 @@ test "a database failure is logged and not explained to the caller" {
 }
 
 test "public routes, unknown paths and wrong methods" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 assert ask(.Get, "/health").status == 200
@@ -183,7 +285,12 @@ test "public routes, unknown paths and wrong methods" {
 }
 
 test "the OpenAPI document comes from the signatures" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let doc = text(ask(.Get, "/openapi.json"))
@@ -194,10 +301,16 @@ test "the OpenAPI document comes from the signatures" {
                     std.json.Bad { .. } => false,
                 }
                 assert is_json
-                assert doc.contains("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100")
-                assert doc.contains("\"name\":\"Idempotency-Key\",\"in\":\"header\",\"required\":true")
+                assert doc.contains(
+                    "\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100",
+                )
+                assert doc.contains(
+                    "\"name\":\"Idempotency-Key\",\"in\":\"header\",\"required\":true",
+                )
                 assert doc.contains("\"x-needs\":[\"shop.Orders\"]")
-                assert doc.contains("\"409\":{\"description\":\"`out_of_stock`: The item has no stock left.\"")
+                assert doc.contains(
+                    "\"409\":{\"description\":\"`out_of_stock`: The item has no stock left.\"",
+                )
                 assert doc.contains("\"password\":{\"type\":\"string\"}")
                 assert ask(.Get, "/docs").status == 200
             }
@@ -206,7 +319,12 @@ test "the OpenAPI document comes from the signatures" {
 }
 
 test "a repeated order is placed once" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -228,7 +346,12 @@ test "a repeated order is placed once" {
 }
 
 test "keys belong to one user and are required" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -244,7 +367,12 @@ test "keys belong to one user and are required" {
 }
 
 test "a refused order frees its key" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -257,13 +385,20 @@ test "a refused order frees its key" {
 }
 
 test "pages follow one another without gaps" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
                 for i in 0..3 { assert buy(ada, "k${i}", "tea", 1).status == 201 }
                 let first = text(ask(.Get, "/orders?size=2", ada))
-                assert first.contains("\"id\":1") && first.contains("\"id\":2") && !first.contains("\"id\":3")
+                assert first.contains("\"id\":1")
+                    && first.contains("\"id\":2")
+                    && !first.contains("\"id\":3")
                 assert first.contains("\"next\":2")
                 let last = text(ask(.Get, "/orders?size=2&after=2", ada))
                 assert last.contains("\"id\":3") && !last.contains("\"id\":2")
@@ -275,13 +410,23 @@ test "pages follow one another without gaps" {
 }
 
 test "password guesses stop after ten tries and resume later" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let _ = sign_up("ada@example.com")
                 let right: str = "{\"email\":\"ada@example.com\",\"password\":\"correct horse\"}"
                 for _i in 0..10 {
-                    assert ask(.Post, "/sessions", "", "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}").status == 401
+                    assert ask(
+                        .Post,
+                        "/sessions",
+                        "",
+                        "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}",
+                    ).status == 401
                 }
                 assert ask(.Post, "/sessions", "", right).status == 429
                 std.sys.Clock.TestControl.advance(std.time.Duration { ns: 901 * 1_000_000_000 })
@@ -293,11 +438,18 @@ test "password guesses stop after ten tries and resume later" {
 }
 
 test "an order whose answer cannot be kept is undone and can be tried again" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
-                sql.exec_script("CREATE TRIGGER broken BEFORE INSERT ON replies BEGIN SELECT RAISE(ABORT, 'disk'); END")?
+                sql.exec_script(
+                    "CREATE TRIGGER broken BEFORE INSERT ON replies BEGIN SELECT RAISE(ABORT, 'disk'); END",
+                )?
                 assert buy(ada, "k", "tea", 2).status == 500
                 assert sql"SELECT count(*) FROM orders".scalar<i64>()? == 0
                 assert sql"SELECT quantity FROM stock WHERE item = 'tea'".scalar<i64>()? == 1000
@@ -310,12 +462,26 @@ test "an order whose answer cannot be kept is undone and can be tried again" {
 }
 
 test "a key is free again after a day" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 assert buy(sign_up("ada@example.com"), "k", "tea", 1).status == 201
                 std.sys.Clock.TestControl.advance(std.time.Duration { ns: 86401 * 1_000_000_000 })
-                let ada = token_in(text(ask(.Post, "/sessions", "", "{\"email\":\"ada@example.com\",\"password\":\"correct horse\"}")))
+                let ada = token_in(
+                    text(
+                        ask(
+                            .Post,
+                            "/sessions",
+                            "",
+                            "{\"email\":\"ada@example.com\",\"password\":\"correct horse\"}",
+                        ),
+                    ),
+                )
                 assert text(buy(ada, "k", "tea", 1)).contains("\"id\":2")
             }
         }
@@ -323,21 +489,41 @@ test "a key is free again after a day" {
 }
 
 test "an idempotency key does not hide wrong passwords from the limit" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let _ = sign_up("ada@example.com")
                 for i in 0..10 {
-                    assert http.call(.Post, "/sessions", "Idempotency-Key: g${i}\r\n", "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}").status == 401
+                    assert http.call(
+                        .Post,
+                        "/sessions",
+                        "Idempotency-Key: g${i}\r\n",
+                        "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}",
+                    ).status == 401
                 }
-                assert http.call(.Post, "/sessions", "Idempotency-Key: g\r\n", "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}").status == 429
+                assert http.call(
+                    .Post,
+                    "/sessions",
+                    "Idempotency-Key: g\r\n",
+                    "{\"email\":\"ada@example.com\",\"password\":\"wrong password\"}",
+                ).status == 429
             }
         }
     }
 }
 
 test "a number no database can store is bad input" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -350,7 +536,12 @@ test "a number no database can store is bad input" {
 }
 
 test "only an admin sets stock" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -362,9 +553,13 @@ test "only an admin sets stock" {
                 sql.exec_script("INSERT INTO admins(user_id) VALUES(1)")?
                 assert ask(.Put, "/stock/tea", ada, "{\"quantity\":5}").status == 204
                 assert sql"SELECT quantity FROM stock WHERE item = 'tea'".scalar<i64>()? == 5
-                assert text(ask(.Put, "/stock/milk", ada, "{\"quantity\":5}")).contains("no_such_item")
+                assert text(ask(.Put, "/stock/milk", ada, "{\"quantity\":5}")).contains(
+                    "no_such_item",
+                )
                 let document = text(ask(.Get, "/openapi.json"))
-                assert document.contains("\"summary\":\"List your orders\",\"description\":\"The oldest comes first.")
+                assert document.contains(
+                    "\"summary\":\"List your orders\",\"description\":\"The oldest comes first.",
+                )
                 assert document.contains("not_admin") && document.contains("no_such_item")
             }
         }
@@ -372,7 +567,12 @@ test "only an admin sets stock" {
 }
 
 test "an optional filter narrows a list or stays out of it" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -391,30 +591,50 @@ test "an optional filter narrows a list or stays out of it" {
 struct Flags { open: bool, late: bool = false, after: Option<u64> }
 
 fn flags(query: str) -> str {
-    try { std.text.show(bloody.Query.from_query<Flags>(query)?) } catch { bloody.BadInput { field, expected, .. } => "${field}: ${expected}" }
+    try {
+        std.text.show(bloody.Query.from_query<Flags>(query)?)
+    } catch {
+        bloody.BadInput { field, expected, .. } => "${field}: ${expected}"
+    }
 }
 
 test "flags and optional numbers are read strictly" {
     assert flags("open=true") == "Flags { open: true, late: false, after: Option.None }"
-    assert flags("open=false&late=true&after=7") == "Flags { open: false, late: true, after: Option.Some { value: 7 } }"
+    assert flags(
+        "open=false&late=true&after=7",
+    ) == "Flags { open: false, late: true, after: Option.Some { value: 7 } }"
     assert flags("open=1") == "open: `true` or `false`"
     assert flags("open=true&after=x") == "after: a whole number"
     assert flags("") == "open: a value"
 }
 
 test "only the listed web origins may call the app" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 provide { bloody.Cors("https://a.example, https://b.example") } {
-                    let asked = http.call(.Options, "/orders", "Origin: https://b.example\r\nAccess-Control-Request-Method: POST\r\n", "")
+                    let asked = http.call(
+                        .Options,
+                        "/orders",
+                        "Origin: https://b.example\r\nAccess-Control-Request-Method: POST\r\n",
+                        "",
+                    )
                     assert asked.status == 204
                     assert asked.header("Access-Control-Allow-Origin") == .Some("https://b.example")
-                    assert (asked.header("Access-Control-Allow-Headers") ?? "").contains("Idempotency-Key")
+                    assert (asked.header("Access-Control-Allow-Headers") ?? "").contains(
+                        "Idempotency-Key",
+                    )
                     // A refusal carries the header too, or the page could not read it.
                     let refused = http.call(.Get, "/orders", "Origin: https://a.example\r\n", "")
                     assert refused.status == 401
-                    assert refused.header("Access-Control-Allow-Origin") == .Some("https://a.example")
+                    assert refused.header("Access-Control-Allow-Origin") == .Some(
+                        "https://a.example",
+                    )
                     let other = http.call(.Get, "/orders", "Origin: https://evil.example\r\n", "")
                     assert other.header("Access-Control-Allow-Origin") is .None
                 }
@@ -424,12 +644,21 @@ test "only the listed web origins may call the app" {
 }
 
 test "a sign-in that cannot match any account is wrong, not malformed" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Shop } {
             provide { bloody.App("Shop", "0.1.0") } {
                 let _ = sign_up("ada@example.com")
                 let long = "x".repeat(300)
-                for body in ["{\"email\":\"ada@example.com\",\"password\":\"short\"}", "{\"email\":\"nobody\",\"password\":\"correct horse\"}", "{\"email\":\"ada@example.com\",\"password\":\"${long}\"}"] {
+                for body in [
+                    "{\"email\":\"ada@example.com\",\"password\":\"short\"}",
+                    "{\"email\":\"nobody\",\"password\":\"correct horse\"}",
+                    "{\"email\":\"ada@example.com\",\"password\":\"${long}\"}",
+                ] {
                     let r = ask(.Post, "/sessions", "", body)
                     assert r.status == 401
                     assert text(r).contains("wrong_credentials")

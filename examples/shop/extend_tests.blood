@@ -27,7 +27,9 @@ layer WithRobots: http.App needs { http.App } {
         b.add(.Get, "/robots.txt", bloody.OWN_ROUTES + ROBOTS)?
     }
     fn handle(mut req: http.Request) -> http.Response {
-        if req.match_status == 200 && req.route_id == bloody.OWN_ROUTES + ROBOTS { return http.Response.text(200, "User-agent: *") }
+        if req.match_status == 200 && req.route_id == bloody.OWN_ROUTES + ROBOTS {
+            return http.Response.text(200, "User-agent: *")
+        }
         http.App.handle(mut req)
     }
 }
@@ -39,7 +41,12 @@ test "an app can bring its own sessions and its own http route" {
                 provide { WithRobots } {
                     let me = http.call(.Get, "/me", "Authorization: Bearer letmein\r\n", "")
                     assert text(me) == "7"
-                    assert http.call(.Get, "/me", "Authorization: Bearer other\r\n", "").status == 401
+                    assert http.call(
+                        .Get,
+                        "/me",
+                        "Authorization: Bearer other\r\n",
+                        "",
+                    ).status == 401
                     let robots = http.call(.Get, "/robots.txt", "", "")
                     assert text(robots) == "User-agent: *"
                     assert http.call(.Get, "/nothing", "", "").status == 404

@@ -44,7 +44,15 @@ pub layer SqlReplies: bloody.Replies needs { sql.Db, std.sys.Clock } {
         let oldest = std.sys.Clock.wall().ns / 1_000_000_000 - KEEP_SECONDS
         try {
             let row = sql"SELECT request, status, body FROM replies WHERE user_id = $user AND idempotency_key = $key AND created_at > $oldest".query_opt<Row>()?
-            if row is .Some(r) { .Some(bloody.Kept { request: r.request.clone(), status: r.status, body: r.body.clone() }) } else { .None }
+            if row is .Some(r) {
+                .Some(bloody.Kept {
+                    request: r.request.clone(),
+                    status: r.status,
+                    body: r.body.clone(),
+                })
+            } else {
+                .None
+            }
         } catch {
             err => fail bloody.Unavailable { reason: std.text.show(err) },
         }

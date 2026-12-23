@@ -12,14 +12,18 @@ fn rules(text: str) -> str {
 priv const SERVED: str = "fn routes() { Route_for_post_notes(mut call); Route_for_get_notes(mut call) }\n"
 
 test "a handler that is not listed is found where it is written" {
-    let found = found_in("/// Up\n@derive(bloody.Route)\npub fn get_up(_access: bloody.Public) -> str { \"ok\" }\n")
+    let found = found_in(
+        "/// Up\n@derive(bloody.Route)\npub fn get_up(_access: bloody.Public) -> str { \"ok\" }\n",
+    )
     assert found.len() == 1
     assert found[0].rule == "unlisted_route"
     assert found[0].file == "notes.blood" && found[0].line == 3
 }
 
 test "a listing in a comment does not count" {
-    assert rules("@derive(bloody.Route)\npub fn get_up(_access: bloody.Public) -> str { \"ok\" }\n// Route_for_get_up(mut call)\n") == "unlisted_route"
+    assert rules(
+        "@derive(bloody.Route)\npub fn get_up(_access: bloody.Public) -> str { \"ok\" }\n// Route_for_get_up(mut call)\n",
+    ) == "unlisted_route"
 }
 
 test "a post must be repeatable or say why not" {
@@ -39,6 +43,8 @@ test "a handler that ignores its user is found unless it says so" {
 }
 
 test "a renamed field is found, because the document cannot show it" {
-    assert rules("struct A {\n    @std.Json(rename: \"userId\")\n    user_id: u64,\n}\n") == "renamed_field"
+    assert rules(
+        "struct A {\n    @std.Json(rename: \"userId\")\n    user_id: u64,\n}\n",
+    ) == "renamed_field"
     assert rules("struct A {\n    @std.Json(omit_empty)\n    note: str,\n}\n") == ""
 }

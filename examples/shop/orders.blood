@@ -28,18 +28,29 @@ pub enum OrderError {
 pub service Orders {
     fn place(user: u64, order: NewOrder) -> Order fails { OrderError, sql.Error }
     fn find(user: u64, id: u64) -> Order fails { OrderError, sql.Error }
-    fn list(user: u64, filter: OrderFilter, page: bloody.Page) -> bloody.Items<Order> fails { sql.Error }
+    fn list(
+        user: u64,
+        filter: OrderFilter,
+        page: bloody.Page,
+    ) -> bloody.Items<Order> fails { sql.Error }
 }
 
 /// Place an order
 @derive(bloody.Route)
-pub fn post_orders(user: bloody.CurrentUser, _once: bloody.Once, input: NewOrder) -> Order needs { Orders } fails { OrderError, sql.Error } {
+pub fn post_orders(
+    user: bloody.CurrentUser,
+    _once: bloody.Once,
+    input: NewOrder,
+) -> Order needs { Orders } fails { OrderError, sql.Error } {
     Orders.place(user.id(), input)?
 }
 
 /// Read one of your orders
 @derive(bloody.Route)
-pub fn get_orders_by_id(user: bloody.CurrentUser, id: u64) -> Order needs { Orders } fails { OrderError, sql.Error } {
+pub fn get_orders_by_id(
+    user: bloody.CurrentUser,
+    id: u64,
+) -> Order needs { Orders } fails { OrderError, sql.Error } {
     Orders.find(user.id(), id)?
 }
 
@@ -51,7 +62,11 @@ pub struct OrderFilter { pub item: Option<str> }
 ///
 /// The oldest comes first. Add `item` to see only orders of that item.
 @derive(bloody.Route)
-pub fn get_orders(user: bloody.CurrentUser, filter: OrderFilter, page: bloody.Page) -> bloody.Items<Order> needs { Orders } fails { sql.Error } {
+pub fn get_orders(
+    user: bloody.CurrentUser,
+    filter: OrderFilter,
+    page: bloody.Page,
+) -> bloody.Items<Order> needs { Orders } fails { sql.Error } {
     Orders.list(user.id(), filter, page)?
 }
 
@@ -60,4 +75,3 @@ pub fn get_orders(user: bloody.CurrentUser, filter: OrderFilter, page: bloody.Pa
 pub fn get_health(_access: bloody.Public) -> str {
     "ok"
 }
-

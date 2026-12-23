@@ -12,10 +12,9 @@ pub enum AccessError {
     NotLibrarian,
 }
 
-pub fn require_librarian(user: bloody.CurrentUser) -> Librarian
-    needs { sql.Db }
-    fails { AccessError, sql.Error }
-{
+pub fn require_librarian(
+    user: bloody.CurrentUser,
+) -> Librarian needs { sql.Db } fails { AccessError, sql.Error } {
     let found = sql"SELECT count(*) FROM librarians WHERE user_id = ${user.id()}".scalar<i64>()?
     if found == 0 { fail AccessError.NotLibrarian }
     Librarian { id: user.id() }
@@ -34,10 +33,11 @@ priv fn save_pick(_by: Librarian, book: u64, why: str) needs { sql.Db } fails { 
 
 /// Make a book a staff pick
 @derive(bloody.Route)
-pub fn put_picks_by_book(user: bloody.CurrentUser, book: u64, input: Pick)
-    needs { sql.Db }
-    fails { AccessError, BookError, sql.Error }
-{
+pub fn put_picks_by_book(
+    user: bloody.CurrentUser,
+    book: u64,
+    input: Pick,
+) needs { sql.Db } fails { AccessError, BookError, sql.Error } {
     let librarian = require_librarian(user)?
     let _ = find_book(book)?
     save_pick(librarian, book, input.why)?

@@ -6,7 +6,15 @@ priv const PROBLEM_SCHEMA: str = "{\"type\":\"object\",\"properties\":{\"title\"
 
 /// Adds one endpoint to a listing pass. `head` is its operation object, still open; `errors`
 /// has one `status<TAB>code<TAB>detail` line per answer.
-pub fn list(mut call: Call, method: str, path: str, head: str, status: u64, result: str, errors: str) {
+pub fn list(
+    mut call: Call,
+    method: str,
+    path: str,
+    head: str,
+    status: u64,
+    result: str,
+    errors: str,
+) {
     let rows = [line.clone() for line in errors.split("\n") if line != ""]
     let operation = head.clone()
     operation.push(",\"responses\":{\"${status}\":{\"description\":\"Success\"")
@@ -22,7 +30,9 @@ pub fn list(mut call: Call, method: str, path: str, head: str, status: u64, resu
             let cells = other.split("\t")
             if cells[0] == code { lines.push("`${cells[1]}`: ${cells[2]}") }
         }
-        operation.push(",\"${code}\":{\"description\":${json_str(std.text.join(lines, "\n\n"))},\"content\":${PROBLEM_REF}}")
+        operation.push(
+            ",\"${code}\":{\"description\":${json_str(std.text.join(lines, "\n\n"))},\"content\":${PROBLEM_REF}}",
+        )
         done.push(code)
     }
     operation.push("}}")
@@ -38,7 +48,9 @@ pub fn openapi(title: str, version: str) -> str needs { Api } {
         if done.contains(e.path) { continue }
         let ops: Vec<str> = []
         for other in all {
-            if other.path == e.path { ops.push("${json_str(std.text.ascii_lower_str(other.method))}:${other.operation}") }
+            if other.path == e.path {
+                ops.push("${json_str(std.text.ascii_lower_str(other.method))}:${other.operation}")
+            }
         }
         paths.push("${json_str(e.path)}:{${std.text.join(ops, ",")}}")
         done.push(e.path.clone())
@@ -51,8 +63,14 @@ priv fn docs_page(title: str) -> str {
     let name = title.replace("&", "&amp;").replace("<", "&lt;")
     let page: str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>"
     page.push(name)
-    page.push("</title><link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css\" integrity=\"sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc\" crossorigin=\"anonymous\"></head><body><div id=\"docs\"></div>")
-    page.push("<script src=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js\" integrity=\"sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+\" crossorigin=\"anonymous\"></script>")
-    page.push("<script>SwaggerUIBundle({ url: '/openapi.json', dom_id: '#docs' })</script></body></html>")
+    page.push(
+        "</title><link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css\" integrity=\"sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc\" crossorigin=\"anonymous\"></head><body><div id=\"docs\"></div>",
+    )
+    page.push(
+        "<script src=\"https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js\" integrity=\"sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+\" crossorigin=\"anonymous\"></script>",
+    )
+    page.push(
+        "<script>SwaggerUIBundle({ url: '/openapi.json', dom_id: '#docs' })</script></body></html>",
+    )
     page
 }

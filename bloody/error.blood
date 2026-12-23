@@ -41,7 +41,12 @@ pub fn error_at<E: Error>(index: u64) -> http.Response {
 
 pub fn problem(status: u16, code: str, detail: str) -> http.Response {
     let title: str = http.ProblemDetails.from_status(status).title.clone()
-    http.Response.problem_json(status, Problem { title, status, code: code.clone(), detail: detail.clone() })
+    http.Response.problem_json(status, Problem {
+        title,
+        status,
+        code: code.clone(),
+        detail: detail.clone(),
+    })
 }
 
 @budget(max_steps: 4000000)
@@ -62,10 +67,17 @@ priv fn error_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     for v in variants {
         let status = std.meta.attr_int(v.attrs, "status", 0)?
         if status < 400 || status > 599 {
-            fail refuse(v.name, "`${info.name}.${v.name}` needs its HTTP status, such as `@bloody.Error(status: 409)`; use 400 to 599")
+            fail refuse(
+                v.name,
+                "`${info.name}.${v.name}` needs its HTTP status, such as `@bloody.Error(status: 409)`; use 400 to 599",
+            )
         }
         let code = snake(v.name)
-        let detail: str = if v.doc == "" { code.replace("_", " ") } else { v.doc.replace("\n", " ").replace("\t", " ").trim() }
+        let detail: str = if v.doc == "" {
+            code.replace("_", " ")
+        } else {
+            v.doc.replace("\n", " ").replace("\t", " ").trim()
+        }
         table.push("${status}\t${code}\t${detail}\n")
     }
     let b = std.meta.builder(s)
@@ -74,7 +86,11 @@ priv fn error_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
 }
 
 /// Matches `v` whatever it carries.
-priv fn any_payload(mut b: std.meta.Builder, ty: std.meta.Def, v: std.meta.Variant) -> std.meta.Pat {
+priv fn any_payload(
+    mut b: std.meta.Builder,
+    ty: std.meta.Def,
+    v: std.meta.Variant,
+) -> std.meta.Pat {
     let fields: Vec<std.meta.PatField> = []
     for f in v.fields {
         let pat = std.meta.push_pat(mut b, std.meta.PatNode.Wildcard)

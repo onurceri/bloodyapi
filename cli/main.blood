@@ -9,7 +9,10 @@ priv enum Tool {
     New {
         @cli.Command(positional: true, help: "The project's name, and the folder to make")
         name: str,
-        @cli.Command(help: "The Git repository to take Bloody from", default: "https://github.com/onurceri/bloodyapi")
+        @cli.Command(
+            help: "The Git repository to take Bloody from",
+            default: "https://github.com/onurceri/bloodyapi",
+        )
         from: str,
     },
     @cli.Command(help: "Type-check, find unserved or unsafe handlers, and run the tests")
@@ -20,7 +23,11 @@ priv enum Tool {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let tool: Tool = try { cli.try_parse_env_as<Tool>("bloody", VERSION)? } catch { usage => return cli.report(usage) }
+    let tool: Tool = try {
+        cli.try_parse_env_as<Tool>("bloody", VERSION)?
+    } catch {
+        usage => return cli.report(usage)
+    }
     match tool {
         .New { name, from } => start(name, from),
         .Check { json } => check(json),
@@ -48,14 +55,26 @@ priv fn blood(name: str, args: Vec<str>, folder: str) -> Step needs { std.sys.Pr
         let ok = out.status is std.sys.Exit.Code { code: 0 }
         Step { name: name.clone(), ok, output: "${out.stdout}${out.stderr}".trim() }
     } catch {
-        std.sys.IoError { .. } => Step { name: name.clone(), ok: false, output: "`blood` did not start; install Blood 0.0.19 and put it on your PATH" },
+        std.sys.IoError { .. } => Step {
+            name: name.clone(),
+            ok: false,
+            output: "`blood` did not start; install Blood 0.0.19 and put it on your PATH",
+        },
     }
 }
 
 priv fn check(json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let findings: Vec<Finding> = try { audit(sources(".")?) } catch {
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("bloody: a source file could not be read"); return 2 },
-        std.Malformed { .. } => { std.sys.Stdio.eprintln("bloody: a source file is not UTF-8"); return 2 },
+    let findings: Vec<Finding> = try {
+        audit(sources(".")?)
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("bloody: a source file could not be read")
+            return 2
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("bloody: a source file is not UTF-8")
+            return 2
+        },
     }
     let steps: Vec<Step> = [blood("check", ["check"], ".")]
     // Tests of code that does not compile would only repeat the same errors.
@@ -74,7 +93,9 @@ priv fn check(json: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Std
 
 priv fn start(name: str, from: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if !good_name(name) {
-        std.sys.Stdio.eprintln("bloody: `${name}` cannot name a project; use lowercase letters, digits and `_`, starting with a letter, and not the name of a package that Bloody uses")
+        std.sys.Stdio.eprintln(
+            "bloody: `${name}` cannot name a project; use lowercase letters, digits and `_`, starting with a letter, and not the name of a package that Bloody uses",
+        )
         return 2
     }
     try {
@@ -87,16 +108,23 @@ priv fn start(name: str, from: str) -> u8 needs { std.sys.Fs, std.sys.Process, s
         write("${name}/.gitignore", ".blood/\napp.db*\n")?
         for file in starter_files() { write("${name}/${file.0}", file.1.replace("starter", name))? }
     } catch {
-        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("bloody: the project's files could not be written"); return 1 },
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("bloody: the project's files could not be written")
+            return 1
+        },
     }
     let lock = blood("lock", ["pkg", "lock"], name)
     if !lock.ok {
-        std.sys.Stdio.eprintln("${lock.output}\nbloody: `${name}` is written, but its packages were not fetched; run `blood pkg lock` there")
+        std.sys.Stdio.eprintln(
+            "${lock.output}\nbloody: `${name}` is written, but its packages were not fetched; run `blood pkg lock` there",
+        )
         return 1
     }
     let sound = blood("check", ["check"], name)
     if !sound.ok {
-        std.sys.Stdio.eprintln("${sound.output}\nbloody: `${name}` does not compile. Blood may reserve that word; delete the folder and choose another name")
+        std.sys.Stdio.eprintln(
+            "${sound.output}\nbloody: `${name}` does not compile. Blood may reserve that word; delete the folder and choose another name",
+        )
         return 1
     }
     say("Made ${name}. Next:\n  cd ${name}\n  bloody check\n  blood run ${name}.main\n")
@@ -116,7 +144,17 @@ priv fn good_name(name: str) -> bool {
         if !letter && (i == 0 || !(c == '_' || (c >= '0' && c <= '9'))) { return false }
     }
     // These name packages the project itself depends on.
-    let taken: Vec<str> = ["bloody", "http", "sql", "std", "cli", "starter", "tls", "bsqlite", "schedule"]
+    let taken: Vec<str> = [
+        "bloody",
+        "http",
+        "sql",
+        "std",
+        "cli",
+        "starter",
+        "tls",
+        "bsqlite",
+        "schedule",
+    ]
     !taken.contains(name)
 }
 
@@ -124,7 +162,9 @@ priv fn manifest(name: str, from: str) -> str {
     let all: str = "[.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]"
     let deps: str = ""
     for part in [("bloody", "bloody"), ("bloody.auth", "auth"), ("bloody.once", "once")] {
-        deps.push("        Dep { name: \"${part.0}\", source: .Git { url: \"${from}\", tag: \"v${VERSION}\", path: \"${part.1}\" }, caps: ${all} }\n")
+        deps.push(
+            "        Dep { name: \"${part.0}\", source: .Git { url: \"${from}\", tag: \"v${VERSION}\", path: \"${part.1}\" }, caps: ${all} }\n",
+        )
     }
     """
     Package {

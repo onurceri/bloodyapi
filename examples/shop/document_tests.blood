@@ -22,7 +22,9 @@ test "a tab is escaped, and an either-or rule claims no bounds" {
                 assert http.call(.Get, "/rating?rating=2", "", "").status == 422
                 let document = text(http.call(.Get, "/openapi.json", "", ""))
                 assert document.contains("Read\\ta \\\"rating\\\"")
-                assert document.contains("x-rule") && !document.contains("\"minimum\":3") && !document.contains("maximum")
+                assert document.contains("x-rule")
+                    && !document.contains("\"minimum\":3")
+                    && !document.contains("maximum")
             }
         }
     }

@@ -2,7 +2,13 @@
 // --8<-- [start:helpers]
 namespace tutorial
 
-fn ask(method: http.Method, target: str, token: str = "", body: str = "", key: str = "") -> http.Response needs { http.App } {
+fn ask(
+    method: http.Method,
+    target: str,
+    token: str = "",
+    body: str = "",
+    key: str = "",
+) -> http.Response needs { http.App } {
     let headers: str = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
     if key != "" { headers.push("Idempotency-Key: ${key}\r\n") }
     http.call(method, target, headers, body)
@@ -12,7 +18,9 @@ fn text(r: http.Response) -> str { std.bytes.to_str(r.body.as_bytes()) ?? "" }
 
 /// Creates an account and returns its session token.
 fn sign_up(email: str) -> str needs { http.App } {
-    let body = text(ask(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"))
+    let body = text(
+        ask(.Post, "/users", "", "{\"email\":\"${email}\",\"password\":\"correct horse\"}"),
+    )
     let parts = body.split("\"token\":\"")
     if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
 }
@@ -20,7 +28,12 @@ fn sign_up(email: str) -> str needs { http.App } {
 
 // --8<-- [start:signup-test]
 test "an account can be made" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 assert sign_up("ada@example.com").len() == 64
@@ -32,7 +45,12 @@ test "an account can be made" {
 
 // --8<-- [start:first-test]
 test "anyone can say hello" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 let r = ask(.Get, "/hello")
@@ -45,14 +63,21 @@ test "anyone can say hello" {
 // --8<-- [end:first-test]
 
 test "path and query values are checked" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 assert text(ask(.Get, "/greetings/ada")) == "\"hello, ada\""
                 assert text(ask(.Get, "/shelves/4")) == "\"shelf 4 is on floor 2\""
                 assert ask(.Get, "/shelves/12").status == 422
                 assert text(ask(.Get, "/estimates?pages=300")) == "\"10 hours, 5 days\""
-                assert text(ask(.Get, "/estimates?pages=300&per_hour=40&weekend=true&label=holiday")) == "\"holiday: 8 hours, 1 days\""
+                assert text(
+                    ask(.Get, "/estimates?pages=300&per_hour=40&weekend=true&label=holiday"),
+                ) == "\"holiday: 8 hours, 1 days\""
                 assert ask(.Get, "/estimates").status == 422
                 assert ask(.Get, "/estimates?pages=0").status == 422
             }
@@ -61,13 +86,30 @@ test "path and query values are checked" {
 }
 
 test "bodies, answers and errors" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
-                let made = ask(.Post, "/reviews", "", "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\"}")
+                let made = ask(
+                    .Post,
+                    "/reviews",
+                    "",
+                    "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\"}",
+                )
                 assert made.status == 201
-                assert text(made) == "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\",\"has_note\":false}"
-                assert ask(.Post, "/reviews", "", "{\"title\":\"Dune\",\"stars\":9,\"genre\":\"Fiction\"}").status == 422
+                assert text(
+                    made,
+                ) == "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\",\"has_note\":false}"
+                assert ask(
+                    .Post,
+                    "/reviews",
+                    "",
+                    "{\"title\":\"Dune\",\"stars\":9,\"genre\":\"Fiction\"}",
+                ).status == 422
                 assert text(ask(.Get, "/genres")) == "[\"Fiction\",\"History\",\"Science\"]"
                 assert ask(.Get, "/books/1").status == 200
                 assert ask(.Get, "/books/3").status == 410
@@ -79,7 +121,12 @@ test "bodies, answers and errors" {
 
 // --8<-- [start:owner-test]
 test "a reading list belongs to its user" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -100,7 +147,12 @@ test "a reading list belongs to its user" {
 // --8<-- [end:owner-test]
 
 test "pages, repeats and librarians" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
@@ -124,12 +176,19 @@ test "pages, repeats and librarians" {
 
 // --8<-- [start:clock-test]
 test "a session ends after thirty days" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 let ada = sign_up("ada@example.com")
                 assert ask(.Get, "/me", ada).status == 200
-                std.sys.Clock.TestControl.advance(std.time.Duration { ns: 31 * 86400 * 1_000_000_000 })
+                std.sys.Clock.TestControl.advance(std.time.Duration {
+                    ns: 31 * 86400 * 1_000_000_000,
+                })
                 assert ask(.Get, "/me", ada).status == 401
             }
         }
@@ -163,7 +222,12 @@ test "a service can be replaced" {
 
 // --8<-- [start:openapi-test]
 test "the document names each error" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 let document = text(ask(.Get, "/openapi.json"))
@@ -195,15 +259,27 @@ test "a signed token is a session, and a forged one is not" {
 // --8<-- [end:jwt-test]
 
 test "layers add a route, a header and an allowed origin" {
-    provide { sql.sqlite.MemoryWith(.{ migrations: migrations() }), std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture } {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
         provide { Routes } {
             provide { bloody.App("tutorial", "0.1.0") } {
                 provide { bloody.Cors("https://app.example") } {
                     provide { WithRobots } {
                         provide { NoSniff } {
                             assert text(ask(.Get, "/robots.txt")) == "User-agent: *"
-                            assert ask(.Get, "/nothing").header("X-Content-Type-Options") == .Some("nosniff")
-                            let asked = http.call(.Options, "/entries/1", "Origin: https://app.example\r\nAccess-Control-Request-Method: PUT\r\n", "")
+                            assert ask(.Get, "/nothing").header("X-Content-Type-Options") == .Some(
+                                "nosniff",
+                            )
+                            let asked = http.call(
+                                .Options,
+                                "/entries/1",
+                                "Origin: https://app.example\r\nAccess-Control-Request-Method: PUT\r\n",
+                                "",
+                            )
                             assert asked.status == 204
                         }
                     }

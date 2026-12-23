@@ -24,13 +24,19 @@ pub type Count = u32 where self <= 100000
 @derive(Copy, std.Json)
 pub struct Stock { pub quantity: Count }
 
-pub fn require_admin(user: bloody.CurrentUser) -> Admin needs { sql.Db } fails { AccessError, sql.Error } {
+pub fn require_admin(
+    user: bloody.CurrentUser,
+) -> Admin needs { sql.Db } fails { AccessError, sql.Error } {
     let found = sql"SELECT count(*) FROM admins WHERE user_id = ${user.id()}".scalar<i64>()?
     if found == 0 { fail AccessError.NotAdmin }
     Admin { id: user.id() }
 }
 
-priv fn set_stock(_admin: Admin, item: str, stock: Stock) needs { sql.Db } fails { StockError, sql.Error } {
+priv fn set_stock(
+    _admin: Admin,
+    item: str,
+    stock: Stock,
+) needs { sql.Db } fails { StockError, sql.Error } {
     let quantity: u32 = stock.quantity
     let changed = sql"UPDATE stock SET quantity = $quantity WHERE item = $item".exec()?
     if changed == 0 { fail StockError.NoSuchItem }
@@ -38,7 +44,11 @@ priv fn set_stock(_admin: Admin, item: str, stock: Stock) needs { sql.Db } fails
 
 /// Set how many of an item are in stock
 @derive(bloody.Route)
-pub fn put_stock_by_item(user: bloody.CurrentUser, item: str, input: Stock) needs { sql.Db } fails { AccessError, StockError, sql.Error } {
+pub fn put_stock_by_item(
+    user: bloody.CurrentUser,
+    item: str,
+    input: Stock,
+) needs { sql.Db } fails { AccessError, StockError, sql.Error } {
     let admin = require_admin(user)?
     set_stock(admin, item, input)?
 }

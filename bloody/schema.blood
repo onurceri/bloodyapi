@@ -3,7 +3,12 @@ namespace bloody
 
 priv const MAX_DEPTH: u64 = 16
 
-priv fn field_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.meta.Refined>, depth: u64) -> str fails { std.meta.Refused } {
+priv fn field_schema(
+    s: std.meta.Schema,
+    ty: std.meta.Ty,
+    refined: Option<std.meta.Refined>,
+    depth: u64,
+) -> str fails { std.meta.Refused } {
     if depth > MAX_DEPTH { fail refuse("", "a type nests deeper than ${MAX_DEPTH} levels") }
     if refined is .Some(r) {
         return refined_schema(s, r, depth)?
@@ -37,13 +42,25 @@ priv fn field_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.me
 }
 
 /// A path or query value. A whole number there stops at [[MAX_ID]].
-priv fn param_schema(s: std.meta.Schema, ty: std.meta.Ty, refined: Option<std.meta.Refined>) -> str fails { std.meta.Refused } {
-    if refined is .None && std.meta.is_u64(s, ty) { return "{\"type\":\"integer\",\"minimum\":0,\"maximum\":${MAX_ID}}" }
-    if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) { return param_schema(s, inner, .None)? }
+priv fn param_schema(
+    s: std.meta.Schema,
+    ty: std.meta.Ty,
+    refined: Option<std.meta.Refined>,
+) -> str fails { std.meta.Refused } {
+    if refined is .None && std.meta.is_u64(s, ty) {
+        return "{\"type\":\"integer\",\"minimum\":0,\"maximum\":${MAX_ID}}"
+    }
+    if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) {
+        return param_schema(s, inner, .None)?
+    }
     field_schema(s, ty, refined, 0u64)?
 }
 
-priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fails { std.meta.Refused } {
+priv fn def_schema(
+    s: std.meta.Schema,
+    def: std.meta.Def,
+    depth: u64,
+) -> str fails { std.meta.Refused } {
     let info = std.meta.def_info(s, def)
     match info.shape {
         std.meta.DefShape.Refined { refined } => refined_schema(s, refined, depth)?,
@@ -53,7 +70,8 @@ priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fai
             for f in fields {
                 let schema = field_schema(s, f.ty, f.refined, depth + 1)?
                 props.push("${json_str(f.name)}:${schema}")
-                if f.default is std.meta.Default.Required && std.meta.instance_item(s, f.ty, "std.Option") is .None {
+                if f.default is std.meta.Default.Required
+                    && std.meta.instance_item(s, f.ty, "std.Option") is .None {
                     required.push(json_str(f.name))
                 }
             }
@@ -61,7 +79,12 @@ priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fai
         },
         std.meta.DefShape.Enum { variants, .. } => {
             for v in variants {
-                if v.fields.len() > 0 { fail refuse("", "`${info.path}.${v.name}` carries values, which the document cannot describe yet; use a struct, or an enum of plain names") }
+                if v.fields.len() > 0 {
+                    fail refuse(
+                        "",
+                        "`${info.path}.${v.name}` carries values, which the document cannot describe yet; use a struct, or an enum of plain names",
+                    )
+                }
             }
             let names = [json_str(v.name) for v in variants]
             "{\"type\":\"string\",\"enum\":[${std.text.join(names, ",")}]}"
@@ -73,18 +96,36 @@ priv fn def_schema(s: std.meta.Schema, def: std.meta.Def, depth: u64) -> str fai
 /// The base type's schema with every bound the rule states. A part of the rule that JSON
 /// Schema cannot say stays readable in `x-rule`, unless Blood gives the rule no text, as
 /// with `self.len()`.
-priv fn refined_schema(s: std.meta.Schema, r: std.meta.Refined, depth: u64) -> str fails { std.meta.Refused } {
+priv fn refined_schema(
+    s: std.meta.Schema,
+    r: std.meta.Refined,
+    depth: u64,
+) -> str fails { std.meta.Refused } {
     let base = field_schema(s, r.base, .None, depth + 1)?
-    let kind: str = if base.contains("\"integer\"") { "integer" } else if base.contains("\"number\"") { "number" } else if base.contains("\"string\"") { "string" } else { return base }
+    let kind: str = if base.contains("\"integer\"") {
+        "integer"
+    } else if base.contains("\"number\"") {
+        "number"
+    } else if base.contains("\"string\"") {
+        "string"
+    } else {
+        return base
+    }
     let out = "{\"type\":\"${kind}\""
     let has_min = false
     // Either side of an `||` may hold, so neither is a bound; `x-rule` still shows the rule.
-    let parts: Vec<str> = if r.rule.contains("||") { [] } else { [p.clone() for p in r.rule.split("&&")] }
+    let parts: Vec<str> = if r.rule.contains("||") {
+        []
+    } else {
+        [p.clone() for p in r.rule.split("&&")]
+    }
     for part in parts {
         let words = part.trim().split(" ")
         if words.len() != 3 { continue }
         if kind == "string" {
-            if words[0] == "self" && words[1] == "!=" && words[2] == "\"\"" { out.push(",\"minLength\":1") }
+            if words[0] == "self" && words[1] == "!=" && words[2] == "\"\"" {
+                out.push(",\"minLength\":1")
+            }
             continue
         }
         let (op, bound): (str, str) = if words[0] == "self" {
@@ -96,7 +137,10 @@ priv fn refined_schema(s: std.meta.Schema, r: std.meta.Refined, depth: u64) -> s
         }
         if !is_number(bound) { continue }
         let key: str = match op {
-            ">=" => "minimum", ">" => "exclusiveMinimum", "<=" => "maximum", "<" => "exclusiveMaximum",
+            ">=" => "minimum",
+            ">" => "exclusiveMinimum",
+            "<=" => "maximum",
+            "<" => "exclusiveMaximum",
             _ => "",
         }
         if key == "" { continue }
