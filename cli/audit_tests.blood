@@ -42,6 +42,12 @@ test "a handler that ignores its user is found unless it says so" {
     assert rules("${SERVED}${handler.replace("all()", "all_users()")}") == "unused_user"
 }
 
+test "a signature over several lines does not hide the body" {
+    let handler: str = "@derive(bloody.Route)\npub fn get_notes(\n    user: bloody.CurrentUser,\n) -> Notes needs {\n    sql.Db\n} {\n    of(user.id())\n}\n"
+    assert rules("${SERVED}${handler}") == ""
+    assert rules("${SERVED}${handler.replace("user.id()", "")}") == "unused_user"
+}
+
 test "a renamed field is found, because the document cannot show it" {
     assert rules(
         "struct A {\n    @std.Json(rename: \"userId\")\n    user_id: u64,\n}\n",

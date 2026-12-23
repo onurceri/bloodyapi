@@ -105,11 +105,7 @@ priv fn find_handlers(f: Source, mut out: Vec<Handler>) {
         while start < f.lines.len() && !f.lines[start].contains("fn ") { start += 1 }
         if start == f.lines.len() { continue }
         let end = start
-        while end + 1 < f.lines.len()
-            && !f.lines[end].starts_with("}")
-            && !(end == start && f.lines[end].ends_with("}")) {
-            end += 1
-        }
+        while end + 1 < f.lines.len() && !ends_handler(f.lines[end], end == start) { end += 1 }
         let text: str = ""
         for k in start..end + 1 { text.push(f.lines[k]); text.push("\n") }
         let name = text.split("fn ")[1].split("(")[0].trim()
@@ -123,6 +119,11 @@ priv fn find_handlers(f: Source, mut out: Vec<Handler>) {
         }
         out.push(Handler { name, file: f.file.clone(), line: start + 1, signature, body, excused })
     }
+}
+
+/// Whether a handler ends on this line. `} {` ends a list of effects, and the body follows.
+priv fn ends_handler(line: str, first: bool) -> bool {
+    if line.starts_with("}") { !line.trim().ends_with("{") } else { first && line.ends_with("}") }
 }
 
 /// Whether `name` stands in `body` as a whole word.
