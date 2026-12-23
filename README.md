@@ -178,7 +178,7 @@ Bloody works with Blood 0.0.19, and its API may still change. Know these limits 
 
 - A handler that divides by zero or overflows a number stops the whole server, because Blood ends the process. Give inputs bounds, and run the server under something that restarts it.
 - Requests are handled one at a time. Each sign-in spends about 10 ms on hashing the password, so a flood of them slows everyone down.
-- `bloody.auth` has no password change or reset yet.
+- `bloody.auth` has no password reset yet. A password change needs the current password.
 - There are no limits by client address, because Blood does not give handlers that address. Put a proxy in front for this and for TLS.
 - Someone who knows an email can lock its owner out of signing in for up to 15 minutes, by using up the password guesses.
 - `bloody.Once` covers your database only. It cannot take back an email or a payment.

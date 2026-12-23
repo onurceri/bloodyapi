@@ -1,4 +1,4 @@
-/// Sign up, sign in and sign out, and the sessions behind `bloody.CurrentUser`.
+/// Sign up, sign in, sign out and change a password, and the sessions behind `bloody.CurrentUser`.
 namespace bloody.auth
 
 priv const SESSION_DAYS: i64 = 30
@@ -27,6 +27,14 @@ pub struct Credentials {
 pub struct SignIn {
     pub email: str,
     pub password: str,
+}
+
+/// The current password has no rules of its own, like [[SignIn]]. The new one has.
+@derive(std.Json)
+pub struct PasswordChange {
+    pub current_password: str,
+    /// 8 to 256 bytes.
+    pub new_password: Password,
 }
 
 /// A new session. The token is shown once; the database keeps only its hash.
@@ -73,6 +81,7 @@ pub fn routes(
     Route_for_post_users(mut call)
     Route_for_post_sessions(mut call)
     Route_for_delete_sessions(mut call)
+    Route_for_put_password(mut call)
 }
 
 /// Create an account and sign in
@@ -117,6 +126,33 @@ pub fn delete_sessions(user: bloody.CurrentUser) needs { sql.Db } fails { sql.Er
     let _ = sql"DELETE FROM sessions WHERE user_id = ${user.id()}".exec()?
 }
 
+/// Change the password and end every other session
+@derive(bloody.Route)
+pub fn put_password(user: bloody.CurrentUser, input: PasswordChange) -> Session
+    needs { sql.Db, std.sys.Clock, std.sys.Random }
+    fails { AuthError, bloody.Unavailable, sql.Error }
+{
+    if input.current_password.len() > 256 { fail AuthError.WrongCredentials }
+    let id = user.id()
+    let found = sql"SELECT email, salt, password_hash FROM users WHERE id = $id".query_opt<Owner>()?
+    let .Some(owner) = found else { fail AuthError.WrongCredentials }
+    count_attempt(owner.email)?
+    let current = hash_password(input.current_password, owner.salt)?
+    if !same(current, owner.password_hash) { fail AuthError.WrongCredentials }
+    let salt = std.enc.hex_str(random(16)?.view_of())
+    let hash = hash_password(input.new_password, salt)?
+    sql.tx_write(|mut tx: sql.Tx| -> Session {
+        provide { sql.InTx(tx.id()) } {
+            // Another change may have won since the check.
+            let changed = sql"UPDATE users SET salt = $salt, password_hash = $hash WHERE id = $id AND password_hash = ${owner.password_hash}".exec()?
+            if changed == 0 { fail AuthError.WrongCredentials }
+            let _ = sql"DELETE FROM sessions WHERE user_id = $id".exec()?
+            let _ = sql"DELETE FROM sign_in_attempts WHERE email = ${owner.email}".exec()?
+            open_session(id)?
+        }
+    })?
+}
+
 /// Looks sessions up in the app's database.
 pub layer SqlSessions: bloody.Sessions needs { sql.Db, std.sys.Clock } {
     fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } {
@@ -135,6 +171,9 @@ priv struct Id { id: u64 }
 
 @derive(sql.Row)
 priv struct Account { id: u64, salt: str, password_hash: str }
+
+@derive(sql.Row)
+priv struct Owner { email: str, salt: str, password_hash: str }
 
 priv fn open_session(user: u64) -> Session
     needs { sql.Db, std.sys.Clock, std.sys.Random }

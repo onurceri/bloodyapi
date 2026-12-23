@@ -17,9 +17,9 @@ Bloody works with Blood 0.0.19, and its API may still change. Know these before 
 
 ## Accounts
 
-- There is no password change or reset.
+- There is no password reset. A change needs a session and the current password.
 - Someone who knows an email can keep its owner from signing in for up to 15 minutes, by using
-  up the password tries.
+  up the password tries. That also stops the owner from changing the password.
 - `POST /users` tells whether an email has an account.
 - There are no roles. Write [a function](../tutorial/roles.md).
 

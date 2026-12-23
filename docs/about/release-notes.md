@@ -2,6 +2,14 @@
 
 The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
 
+## Not in a release yet
+
+- `bloody.auth` has `PUT /password`. It takes the current and the new password, ends every
+  session of the user and answers a new one. The tables do not change.
+- `bloody.auth.routes` adds it. An app that already has its own `PUT /password` then has two,
+  which is a route conflict: remove yours, or list the `bloody.auth` routes you want by name.
+- There is still no password reset.
+
 ## 0.4.3 (2026-12-23)
 
 - `bloody check` no longer says that a handler ignores its user when the handler's `needs` or
