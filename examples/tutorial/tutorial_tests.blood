@@ -101,9 +101,8 @@ test "bodies, answers and errors" {
                     "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\"}",
                 )
                 assert made.status == 201
-                assert text(
-                    made,
-                ) == "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\",\"has_note\":false}"
+                assert text(made)
+                    == "{\"title\":\"Dune\",\"stars\":5,\"genre\":\"Fiction\",\"has_note\":false}"
                 assert ask(
                     .Post,
                     "/reviews",

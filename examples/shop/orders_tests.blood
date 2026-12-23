@@ -206,7 +206,8 @@ test "the database keeps no password and no token" {
             provide { bloody.App("Shop", "0.1.0") } {
                 let token = sign_up("ada@example.com")
                 assert token.len() == 64
-                assert sql"SELECT count(*) FROM sessions WHERE token_hash = $token".scalar<i64>()? == 0
+                assert sql"SELECT count(*) FROM sessions WHERE token_hash = $token".scalar<i64>()?
+                    == 0
                 assert sql"SELECT count(*) FROM sessions".scalar<i64>()? == 1
                 assert sql"SELECT count(*) FROM users WHERE password_hash LIKE '%correct%'".scalar<i64>()? == 0
             }
@@ -600,9 +601,8 @@ fn flags(query: str) -> str {
 
 test "flags and optional numbers are read strictly" {
     assert flags("open=true") == "Flags { open: true, late: false, after: Option.None }"
-    assert flags(
-        "open=false&late=true&after=7",
-    ) == "Flags { open: false, late: true, after: Option.Some { value: 7 } }"
+    assert flags("open=false&late=true&after=7")
+        == "Flags { open: false, late: true, after: Option.Some { value: 7 } }"
     assert flags("open=1") == "open: `true` or `false`"
     assert flags("open=true&after=x") == "after: a whole number"
     assert flags("") == "open: a value"

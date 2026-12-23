@@ -49,8 +49,7 @@ test "a signature over several lines does not hide the body" {
 }
 
 test "a renamed field is found, because the document cannot show it" {
-    assert rules(
-        "struct A {\n    @std.Json(rename: \"userId\")\n    user_id: u64,\n}\n",
-    ) == "renamed_field"
+    assert rules("struct A {\n    @std.Json(rename: \"userId\")\n    user_id: u64,\n}\n")
+        == "renamed_field"
     assert rules("struct A {\n    @std.Json(omit_empty)\n    note: str,\n}\n") == ""
 }

@@ -116,9 +116,8 @@ pub fn get_notes_by_id(
     user: bloody.CurrentUser,
     id: u64,
 ) -> Note needs { sql.Db } fails { NoteError, sql.Error } {
-    let .Some(
-        note,
-    ) = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()? else {
+    let found = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()?
+    let .Some(note) = found else {
         fail NoteError.NoSuchNote
     }
     note
@@ -174,9 +173,8 @@ test "a note is written once and read, listed and deleted by its owner" {
                 assert made.status == 201
                 assert text(ask(.Post, "/notes", ada, "{\"text\":\"hello\"}", "k1")) == text(made)
                 assert text(ask(.Get, "/notes/1", ada)) == "{\"id\":1,\"text\":\"hello\"}"
-                assert text(
-                    ask(.Get, "/notes", ada),
-                ) == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
+                assert text(ask(.Get, "/notes", ada))
+                    == "{\"items\":[{\"id\":1,\"text\":\"hello\"}],\"next\":null}"
                 assert ask(.Delete, "/notes/1", ada).status == 204
                 assert ask(.Get, "/notes/1", ada).status == 404
             }

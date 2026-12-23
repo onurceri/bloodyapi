@@ -42,9 +42,8 @@ pub layer SqlOrders: Orders needs { sql.Db } {
         made.order()?
     }
     fn find(user: u64, id: u64) -> Order fails { OrderError, sql.Error } {
-        let .Some(
-            row,
-        ) = sql"SELECT id, item, quantity FROM orders WHERE id = $id AND user_id = $user".query_opt<OrderRow>()? else {
+        let found = sql"SELECT id, item, quantity FROM orders WHERE id = $id AND user_id = $user".query_opt<OrderRow>()?
+        let .Some(row) = found else {
             fail OrderError.NoSuchOrder { id }
         }
         row.order()?

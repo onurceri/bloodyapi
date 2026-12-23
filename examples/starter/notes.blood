@@ -45,9 +45,8 @@ pub fn get_notes_by_id(
     user: bloody.CurrentUser,
     id: u64,
 ) -> Note needs { sql.Db } fails { NoteError, sql.Error } {
-    let .Some(
-        note,
-    ) = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()? else {
+    let found = sql"SELECT id, text FROM notes WHERE id = $id AND user_id = ${user.id()}".query_opt<Note>()?
+    let .Some(note) = found else {
         fail NoteError.NoSuchNote
     }
     note

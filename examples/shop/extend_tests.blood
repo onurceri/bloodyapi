@@ -41,12 +41,8 @@ test "an app can bring its own sessions and its own http route" {
                 provide { WithRobots } {
                     let me = http.call(.Get, "/me", "Authorization: Bearer letmein\r\n", "")
                     assert text(me) == "7"
-                    assert http.call(
-                        .Get,
-                        "/me",
-                        "Authorization: Bearer other\r\n",
-                        "",
-                    ).status == 401
+                    assert http.call(.Get, "/me", "Authorization: Bearer other\r\n", "").status
+                        == 401
                     let robots = http.call(.Get, "/robots.txt", "", "")
                     assert text(robots) == "User-agent: *"
                     assert http.call(.Get, "/nothing", "", "").status == 404
