@@ -1,6 +1,6 @@
 # Reference
 
-Facts, one page per subject. Signatures are as in the source of version 0.4.2.
+Facts, one page per subject. Signatures are as in the source of version 0.4.3.
 
 - Packages: [`bloody`](bloody.md), [`bloody.auth`](auth.md), [`bloody.once`](once.md)
 - [Errors and status codes](errors.md) that the framework answers

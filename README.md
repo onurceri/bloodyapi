@@ -102,7 +102,7 @@ require a session, or `_access: bloody.Public` to let anyone call it
 **2.** Build the `bloody` command. `~/.local/bin` must be on your `PATH`:
 
 ```sh
-git clone --branch v0.4.2 https://github.com/onurceri/bloodyapi && cd bloodyapi
+git clone --branch v0.4.3 https://github.com/onurceri/bloodyapi && cd bloodyapi
 blood pkg lock
 blood build bloody.cli.main -o ~/.local/bin/bloody
 ```

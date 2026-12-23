@@ -90,8 +90,8 @@ A new project with four mistakes made in it:
 ```text
 notes.blood:6: renamed_field: `/openapi.json` cannot see this new name and shows the old one; name the field as callers should read it
 notes.blood:25: repeatable_post: a repeated `post_notes` does its work twice; take `_once: bloody.Once`, or write `// repeats: <why that is fine>` above it
-notes.blood:31: unused_user: `get_notes` never uses `user`, so any signed-in user gets the same rows; put the owner in the query, or name it `_user` if that is meant
-notes.blood:38: unlisted_route: `get_notes_by_id` is not served; add `Route_for_get_notes_by_id(mut call)` to the app's routes
+notes.blood:34: unused_user: `get_notes` never uses `user`, so any signed-in user gets the same rows; put the owner in the query, or name it `_user` if that is meant
+notes.blood:44: unlisted_route: `get_notes_by_id` is not served; add `Route_for_get_notes_by_id(mut call)` to the app's routes
 not ok
 ```
 
@@ -123,7 +123,7 @@ lines:
 A finding looks like this:
 
 ```json
-{"rule":"unlisted_route","file":"notes.blood","line":38,"message":"`get_notes_by_id` is not served; add `Route_for_get_notes_by_id(mut call)` to the app's routes"}
+{"rule":"unlisted_route","file":"notes.blood","line":44,"message":"`get_notes_by_id` is not served; add `Route_for_get_notes_by_id(mut call)` to the app's routes"}
 ```
 
 When `check` fails, there is no `test` step. When a source file cannot be read, a message goes

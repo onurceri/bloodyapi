@@ -2,8 +2,13 @@
 
 The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
 
-## Not in a release yet
+## 0.4.3 (2026-12-23)
 
+- `bloody check` no longer says that a handler ignores its user when the handler's `needs` or
+  `fails` spans several lines.
+- `bloody new` says that a refused name may belong to a package.
+- New projects are formatted with [Bloodier](https://github.com/onurceri/bloodier), and their
+  `AGENTS.md` links to this site.
 - This documentation site.
 - The starter is embedded by a Blood program; building Bloody no longer uses Python.
 
