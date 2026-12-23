@@ -4,8 +4,6 @@ Some work should not happen inside a request: an email, a call to another servic
 calculation. `bloody.jobs` keeps each such job as a row in your database, written in the same
 transaction as the work that causes it. A second process, the worker, runs the jobs one at a time.
 
-It is not in a release yet; it comes with the next one.
-
 The code here is from [`examples/jobs`](https://github.com/onurceri/bloodyapi/tree/main/examples/jobs),
 where an order is followed by a receipt.
 
@@ -18,8 +16,8 @@ where an order is followed by a receipt.
 These steps fit a project made by `bloody new`.
 
 **1. The package.** Add a dependency to `package.blood`, next to the other Bloody packages. Give it
-the same `url` and `tag` as they have, and `path: "jobs"`. All of them must move to a release
-that has `bloody.jobs`.
+the same `url` and `tag` as they have, and `path: "jobs"`. `bloody.jobs` exists since `v0.5.0`,
+so move all of them to that tag or a later one.
 
 ```rust
 Dep { name: "bloody.jobs", source: .Git { url: "https://github.com/onurceri/bloodyapi", tag: "<the tag of your other Bloody packages>", path: "jobs" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }

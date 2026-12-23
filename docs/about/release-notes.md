@@ -2,7 +2,7 @@
 
 The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
 
-## Not in a release yet
+## 0.5.0 (2026-12-23)
 
 - `bloody.auth` has `PUT /password`. It takes the current and the new password, ends every
   session of the user and answers a new one. The tables do not change.
@@ -12,6 +12,11 @@ The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repos
 - A new optional package, `bloody.jobs`: background jobs written to your SQLite database in the
   same transaction as your data, run at least once by a second process of your program, with five
   attempts. See [background jobs](../how-to/jobs.md). `examples/jobs` shows it.
+- The systemd unit in [deploying](../how-to/deploying.md) no longer gives up after five crashes in
+  ten seconds.
+
+To upgrade a project, change the tag of every Bloody package in `package.blood` to `v0.5.0` and run
+`blood pkg lock`. Your database does not change unless you add `bloody.jobs`.
 
 ## 0.4.3 (2026-12-23)
 

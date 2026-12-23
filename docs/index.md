@@ -20,7 +20,7 @@ hide:
     Blood is pre-alpha and its cryptography is unaudited. Bloody is just as young, and its API may
     still change. Read the [limits](about/limits.md) before you build on it.
 
-These pages describe Bloody 0.4.3, which works with Blood 0.0.19.
+These pages describe Bloody 0.5.0, which works with Blood 0.0.19.
 
 ## One function, one endpoint
 
@@ -68,7 +68,7 @@ Apple silicon or on Linux, and Git. Blood's own README lists the
     `~/.local/bin` must be on your `PATH`.
 
     ```sh
-    git clone --branch v0.4.3 https://github.com/onurceri/bloodyapi && cd bloodyapi
+    git clone --branch v0.5.0 https://github.com/onurceri/bloodyapi && cd bloodyapi
     blood pkg lock
     blood build bloody.cli.main -o ~/.local/bin/bloody
     ```

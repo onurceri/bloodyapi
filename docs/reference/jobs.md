@@ -1,7 +1,7 @@
 # `bloody.jobs`
 
-Optional. Background jobs kept in your SQLite database and run by a worker process. Not in a
-release yet. See [the how-to](../how-to/jobs.md). Source:
+Optional. Background jobs kept in your SQLite database and run by a worker process. Since
+0.5.0. See [the how-to](../how-to/jobs.md). Source:
 [`jobs/jobs.blood`](https://github.com/onurceri/bloodyapi/blob/main/jobs/jobs.blood).
 
 Delivery is **at least once**: a job can run more than once.

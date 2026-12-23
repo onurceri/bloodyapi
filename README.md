@@ -102,7 +102,7 @@ require a session, or `_access: bloody.Public` to let anyone call it
 **2.** Build the `bloody` command. `~/.local/bin` must be on your `PATH`:
 
 ```sh
-git clone --branch v0.4.3 https://github.com/onurceri/bloodyapi && cd bloodyapi
+git clone --branch v0.5.0 https://github.com/onurceri/bloodyapi && cd bloodyapi
 blood pkg lock
 blood build bloody.cli.main -o ~/.local/bin/bloody
 ```
@@ -157,7 +157,7 @@ notes.blood:24: repeatable_post: a repeated `post_notes` does its work twice; ta
 | [`bloody`](https://onurceri.github.io/bloodyapi/reference/bloody/) | routes, access, input checks, errors, pages, CORS, OpenAPI 3.1 at `/openapi.json`, Swagger UI at `/docs`, and a server that stops cleanly |
 | [`bloody.auth`](https://onurceri.github.io/bloodyapi/reference/auth/) *(optional)* | accounts and sessions in your database, Argon2id passwords, a limit on password guesses |
 | [`bloody.once`](https://onurceri.github.io/bloodyapi/reference/once/) *(optional)* | idempotency keys: the key, your SQL and the answer share one transaction |
-| [`bloody.jobs`](https://onurceri.github.io/bloodyapi/reference/jobs/) *(optional, not in a release yet)* | background jobs written in the same transaction as your data, run at least once by a second process |
+| [`bloody.jobs`](https://onurceri.github.io/bloodyapi/reference/jobs/) *(optional)* | background jobs written in the same transaction as your data, run at least once by a second process |
 
 Tests call the whole app in memory, database included, with no socket. See [testing](https://onurceri.github.io/bloodyapi/tutorial/testing/).
 

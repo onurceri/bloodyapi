@@ -1,9 +1,9 @@
 # Reference
 
-Facts, one page per subject. Signatures are as in the source of version 0.4.3.
+Facts, one page per subject. Signatures are as in the source of version 0.5.0.
 
 - Packages: [`bloody`](bloody.md), [`bloody.auth`](auth.md), [`bloody.once`](once.md),
-  [`bloody.jobs`](jobs.md) (not in a release yet)
+  [`bloody.jobs`](jobs.md)
 - [Errors and status codes](errors.md) that the framework answers
 - [Compile-time refusals](refusals.md) and how to fix them
 - [The `bloody` command](cli.md): `new`, `check`, rules, exit codes, JSON
