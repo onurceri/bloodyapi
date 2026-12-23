@@ -1,0 +1,44 @@
+// --8<-- [start:types]
+namespace tutorial
+
+pub type Title = str where 1 <= self.len() && self.len() <= 100
+pub type Stars = u32 where 1 <= self && self <= 5
+
+@derive(Copy, std.Json)
+pub enum Genre { Fiction, History, Science }
+
+@derive(std.Json)
+pub struct NewReview {
+    pub title: Title,
+    pub stars: Stars,
+    pub genre: Genre,
+    pub note: Option<str>,
+    pub spoiler: bool = false,
+}
+// --8<-- [end:types]
+
+// --8<-- [start:receipt]
+@derive(std.Json)
+pub struct Receipt {
+    pub title: Title,
+    pub stars: Stars,
+    pub genre: Genre,
+    pub has_note: bool,
+}
+// --8<-- [end:receipt]
+
+// --8<-- [start:post]
+/// Send a review
+@derive(bloody.Route)
+pub fn post_reviews(_access: bloody.Public, input: NewReview) -> Receipt {
+    Receipt { title: input.title.clone(), stars: input.stars, genre: input.genre, has_note: input.note is .Some(_) }
+}
+// --8<-- [end:post]
+
+// --8<-- [start:list]
+/// List the genres
+@derive(bloody.Route)
+pub fn get_genres(_access: bloody.Public) -> Vec<Genre> {
+    [Genre.Fiction, Genre.History, Genre.Science]
+}
+// --8<-- [end:list]

@@ -1,0 +1,41 @@
+/// What a layer over `http.App` can do: add a plain route, change every answer, let web pages in.
+namespace tutorial
+
+// --8<-- [start:route]
+const ROBOTS: u32 = 1
+
+/// Adds one route that is not JSON and passes every other request on.
+pub layer WithRobots: http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        http.App.routes(mut b)?
+        b.add(.Get, "/robots.txt", bloody.OWN_ROUTES + ROBOTS)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.match_status == 200 && req.route_id == bloody.OWN_ROUTES + ROBOTS { return http.Response.text(200, "User-agent: *") }
+        http.App.handle(mut req)
+    }
+}
+// --8<-- [end:route]
+
+// --8<-- [start:header]
+/// Adds one header to every answer, errors too.
+pub layer NoSniff: http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        http.App.handle(mut req).with_header("X-Content-Type-Options", "nosniff")
+    }
+}
+// --8<-- [end:header]
+
+// --8<-- [start:serve]
+/// Serves the app with a plain route, one more header, and one web origin let in.
+pub fn serve_for_web() -> u8 needs { bloody.Api, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+    provide { bloody.App("tutorial", "0.1.0") } {
+        provide { bloody.Cors("https://app.example") } {
+            provide { WithRobots } {
+                provide { NoSniff } { bloody.serve("tutorial") }
+            }
+        }
+    }
+}
+// --8<-- [end:serve]

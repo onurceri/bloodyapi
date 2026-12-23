@@ -1,0 +1,21 @@
+// --8<-- [start:name]
+namespace tutorial
+
+/// Greet someone
+@derive(bloody.Route)
+pub fn get_greetings_by_name(_access: bloody.Public, name: str) -> str {
+    "hello, ${name}"
+}
+// --8<-- [end:name]
+
+// --8<-- [start:shelf]
+/// The library has shelves 1 to 9.
+pub type ShelfNumber = u64 where 1 <= self && self <= 9
+
+/// Find a shelf
+@derive(bloody.Route)
+pub fn get_shelves_by_shelf(_access: bloody.Public, shelf: ShelfNumber) -> str {
+    let number: u64 = shelf
+    "shelf ${number} is on floor ${(number - 1) / 3 + 1}"
+}
+// --8<-- [end:shelf]

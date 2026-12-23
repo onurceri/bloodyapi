@@ -1,0 +1,7 @@
+namespace tutorial
+
+/// Say hello
+@derive(bloody.Route)
+pub fn get_hello(_access: bloody.Public) -> str {
+    "hello"
+}

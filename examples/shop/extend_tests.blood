@@ -1,12 +1,14 @@
-/// What the guide's "Extend" section promises: your own sessions, and a plain `http` route.
+/// What the documentation promises about extending: your own sessions, and a plain `http` route.
 namespace shop
 
+// --8<-- [start:sessions]
 /// Accepts one fixed token, where a real layer would verify a JWT or ask another service.
 layer OwnSessions: bloody.Sessions {
     fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } {
         if token == "letmein" { .Some(7) } else { .None }
     }
 }
+// --8<-- [end:sessions]
 
 /// Tell who is calling
 @derive(bloody.Route)

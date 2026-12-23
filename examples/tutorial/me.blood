@@ -1,0 +1,12 @@
+namespace tutorial
+
+@derive(Copy, std.Json)
+pub struct Me {
+    pub id: u64,
+}
+
+/// Tell who is signed in
+@derive(bloody.Route)
+pub fn get_me(user: bloody.CurrentUser) -> Me {
+    Me { id: user.id() }
+}

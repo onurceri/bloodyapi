@@ -1,0 +1,48 @@
+/// Sessions from a signed token in place of a table. Blood's `jwt` package is unaudited.
+namespace tutorial
+
+// --8<-- [start:jwt]
+/// Takes an HS256 token whose `sub` is the user id and whose `exp` has not passed.
+pub layer JwtSessions(secret: str): bloody.Sessions needs { std.sys.Clock, std.sys.Stdio } {
+    fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } {
+        let raw: [u8] = secret
+        let key: jwt.VerifyingKey = try { jwt.VerifyingKey.hs256(raw)? } catch {
+            // The secret is shorter than 32 bytes: the server's mistake, not the caller's.
+            err => fail bloody.Unavailable { reason: std.text.show(err) },
+        }
+        let policy = jwt.Validation {
+            allowed_algorithms: jwt.AlgorithmSet.only(.HS256),
+            now: std.sys.Clock.wall().ns / 1_000_000_000,
+        }
+        try {
+            let verified = jwt.verify_claims(token, key, policy)?
+            if verified.claims.sub is .Some(sub) { .Some(std.num.parse_u64(sub)?) } else { .None }
+        } catch {
+            // A `sub` that is not a user id is no session.
+            std.Malformed { .. } | std.Overflow => .None,
+            // Neither is a token that does not verify. Only `jwt.Error` is left to name here.
+            rejected => {
+                std.sys.Stdio.eprintln("tutorial: refused a token: ${std.text.show(rejected)}")
+                .None
+            },
+        }
+    }
+}
+// --8<-- [end:jwt]
+
+// --8<-- [start:wire]
+/// The same kind of app list as `Routes`, with no `bloody.auth`: something else issues tokens.
+pub layer TokenRoutes: bloody.Api needs { bloody.Sessions } {
+    fn routes(mut call: bloody.Call) { Route_for_get_me(mut call) }
+}
+
+/// Serves it, with the secret from `JWT_SECRET`.
+pub fn serve_with_jwt() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+    let secret: str = std.sys.Env.var("JWT_SECRET") ?? ""
+    provide { JwtSessions(secret) } {
+        provide { TokenRoutes } {
+            provide { bloody.App("tutorial", "0.1.0") } { bloody.serve("tutorial") }
+        }
+    }
+}
+// --8<-- [end:wire]

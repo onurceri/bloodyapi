@@ -1,0 +1,27 @@
+namespace tutorial
+
+// --8<-- [start:query]
+pub type Pages = u64 where 1 <= self && self <= 5000
+pub type Speed = u64 where 1 <= self && self <= 200
+
+/// `?pages=300&per_hour=40&weekend=true&label=holiday`
+@derive(bloody.Query)
+pub struct Reading {
+    pub pages: Pages,
+    pub per_hour: Speed = 30,
+    pub weekend: bool = false,
+    pub label: Option<str>,
+}
+
+/// Estimate the time to read a book
+@derive(bloody.Route)
+pub fn get_estimates(_access: bloody.Public, reading: Reading) -> str {
+    let pages: u64 = reading.pages
+    let per_hour: u64 = reading.per_hour
+    // The rules above keep these numbers small and `per_hour` above zero.
+    let hours = (pages + per_hour - 1) / per_hour
+    let days = if reading.weekend { (hours + 7) / 8 } else { (hours + 1) / 2 }
+    let answer = "${hours} hours, ${days} days"
+    if reading.label is .Some(label) { "${label}: ${answer}" } else { answer }
+}
+// --8<-- [end:query]

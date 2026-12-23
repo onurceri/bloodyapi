@@ -1,0 +1,108 @@
+// --8<-- [start:routes-head]
+namespace tutorial
+
+/// Every route the app answers. A handler missing here is not served.
+priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+        bloody.auth.routes(mut call)
+        // --8<-- [end:routes-head]
+        // --8<-- [start:hello-route]
+        Route_for_get_hello(mut call)
+        // --8<-- [end:hello-route]
+        // --8<-- [start:path-routes]
+        Route_for_get_greetings_by_name(mut call)
+        Route_for_get_shelves_by_shelf(mut call)
+        // --8<-- [end:path-routes]
+        // --8<-- [start:query-route]
+        Route_for_get_estimates(mut call)
+        // --8<-- [end:query-route]
+        // --8<-- [start:body-route]
+        Route_for_post_reviews(mut call)
+        // --8<-- [end:body-route]
+        // --8<-- [start:answer-route]
+        Route_for_get_genres(mut call)
+        // --8<-- [end:answer-route]
+        // --8<-- [start:error-route]
+        Route_for_get_books_by_id(mut call)
+        // --8<-- [end:error-route]
+        // --8<-- [start:me-route]
+        Route_for_get_me(mut call)
+        // --8<-- [end:me-route]
+        // --8<-- [start:entry-routes]
+        Route_for_put_entries_by_book(mut call)
+        Route_for_get_entries_by_book(mut call)
+        Route_for_delete_entries_by_book(mut call)
+        // --8<-- [end:entry-routes]
+        // --8<-- [start:page-route]
+        Route_for_get_entries(mut call)
+        // --8<-- [end:page-route]
+        // --8<-- [start:log-route]
+        Route_for_post_logs(mut call)
+        // --8<-- [end:log-route]
+        // --8<-- [start:pick-route]
+        Route_for_put_picks_by_book(mut call)
+        // --8<-- [end:pick-route]
+        // --8<-- [start:motd-route]
+        provide { FixedMotd } { Route_for_get_motd(mut call) }
+        // --8<-- [end:motd-route]
+    }
+}
+
+// --8<-- [start:layer]
+pub layer Routes: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        all_routes(mut call)
+        // A handler that takes `bloody.Once` runs here, in one transaction with its answer.
+        bloody.once.transact(mut call, |tx, mut again| { provide { sql.InTx(tx) } { all_routes(mut again) } })
+    }
+}
+// --8<-- [end:layer]
+
+/// Add new migrations at the end. Never change one that has run.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        // --8<-- [start:first-migrations]
+        bloody.auth.migration(1),
+        bloody.once.migration(2),
+        // --8<-- [end:first-migrations]
+        // --8<-- [start:entries-migration]
+        sql.Migration {
+            version: 3,
+            name: "entries",
+            up: "CREATE TABLE entries(user_id INTEGER NOT NULL REFERENCES users(id), book INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY(user_id, book))",
+        },
+        // --8<-- [end:entries-migration]
+        // --8<-- [start:logs-migration]
+        sql.Migration {
+            version: 4,
+            name: "logs",
+            up: "CREATE TABLE logs(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), book INTEGER NOT NULL, pages INTEGER NOT NULL)",
+        },
+        // --8<-- [end:logs-migration]
+        // --8<-- [start:picks-migration]
+        sql.Migration {
+            version: 5,
+            name: "picks",
+            up: "CREATE TABLE librarians(user_id INTEGER PRIMARY KEY REFERENCES users(id));
+CREATE TABLE picks(book INTEGER PRIMARY KEY, why TEXT NOT NULL)",
+        },
+        // --8<-- [end:picks-migration]
+    ]
+}
+
+/// Serves the app. `DATABASE` is its file, `app.db` when unset.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+    let file: str = std.sys.Env.var("DATABASE") ?? "app.db"
+    try {
+        provide { sql.sqlite.Open(file, .{}) } {
+            // SQLite's usual setting can lose the last answered writes when the power fails.
+            sql.exec_script("PRAGMA synchronous = FULL")?
+            let _ = sql.migrate(migrations().view_of())?
+            provide { Routes } {
+                provide { bloody.App("tutorial", "0.1.0") } { bloody.serve("tutorial") }
+            }
+        }
+    } catch {
+        err => { std.sys.Stdio.eprintln("tutorial: ${std.text.show(err)}"); 1 },
+    }
+}

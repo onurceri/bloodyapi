@@ -1,0 +1,45 @@
+// --8<-- [start:check]
+namespace tutorial
+
+/// Proof that the signed-in user is a librarian. Only `require_librarian` makes one.
+@derive(Copy)
+pub struct Librarian { priv id: u64 }
+
+@derive(Copy, bloody.Error)
+pub enum AccessError {
+    /// Only a librarian may do this.
+    @bloody.Error(status: 403)
+    NotLibrarian,
+}
+
+pub fn require_librarian(user: bloody.CurrentUser) -> Librarian
+    needs { sql.Db }
+    fails { AccessError, sql.Error }
+{
+    let found = sql"SELECT count(*) FROM librarians WHERE user_id = ${user.id()}".scalar<i64>()?
+    if found == 0 { fail AccessError.NotLibrarian }
+    Librarian { id: user.id() }
+}
+// --8<-- [end:check]
+
+// --8<-- [start:use]
+@derive(std.Json)
+pub struct Pick {
+    pub why: str,
+}
+
+priv fn save_pick(_by: Librarian, book: u64, why: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO picks(book, why) VALUES($book, $why) ON CONFLICT(book) DO UPDATE SET why = excluded.why".exec()?
+}
+
+/// Make a book a staff pick
+@derive(bloody.Route)
+pub fn put_picks_by_book(user: bloody.CurrentUser, book: u64, input: Pick)
+    needs { sql.Db }
+    fails { AccessError, BookError, sql.Error }
+{
+    let librarian = require_librarian(user)?
+    let _ = find_book(book)?
+    save_pick(librarian, book, input.why)?
+}
+// --8<-- [end:use]

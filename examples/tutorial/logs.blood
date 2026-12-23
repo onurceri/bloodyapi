@@ -1,0 +1,30 @@
+namespace tutorial
+
+// --8<-- [start:log]
+pub type PagesRead = u64 where 1 <= self && self <= 1000
+
+@derive(Copy, std.Json)
+pub struct NewLog {
+    pub book: bloody.Id,
+    pub pages: PagesRead,
+}
+
+@derive(Copy, std.Json, sql.Row)
+pub struct Log {
+    pub id: u64,
+    pub book: u64,
+    pub pages: u64,
+}
+
+/// Record pages you read
+@derive(bloody.Route)
+pub fn post_logs(user: bloody.CurrentUser, _once: bloody.Once, input: NewLog) -> Log
+    needs { sql.Db }
+    fails { BookError, sql.Error }
+{
+    let book: u64 = input.book
+    let pages: u64 = input.pages
+    let _ = find_book(book)?
+    sql"INSERT INTO logs(user_id, book, pages) VALUES(${user.id()}, $book, $pages) RETURNING id, book, pages".returning_one<Log>()?
+}
+// --8<-- [end:log]

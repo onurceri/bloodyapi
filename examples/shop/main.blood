@@ -20,6 +20,7 @@ pub layer Shop: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
     }
 }
 
+// --8<-- [start:serve]
 /// Serves the app. `DATABASE` is its file, `shop.db` when unset; see `bloody.serve` for the rest.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
     let file: str = std.sys.Env.var("DATABASE") ?? "shop.db"
@@ -36,3 +37,4 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Cloc
         err => { std.sys.Stdio.eprintln("shop: ${std.text.show(err)}"); 1 },
     }
 }
+// --8<-- [end:serve]

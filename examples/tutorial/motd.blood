@@ -1,0 +1,18 @@
+namespace tutorial
+
+// --8<-- [start:motd]
+/// Where the line of the day comes from.
+pub service Motd {
+    fn line() -> str
+}
+
+pub layer FixedMotd: Motd {
+    fn line() -> str { "Read ten pages today." }
+}
+
+/// Read the line of the day
+@derive(bloody.Route)
+pub fn get_motd(_access: bloody.Public) -> str needs { Motd } {
+    Motd.line()
+}
+// --8<-- [end:motd]

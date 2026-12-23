@@ -1,0 +1,35 @@
+namespace tutorial
+
+// --8<-- [start:book]
+@derive(std.Json)
+pub struct Book {
+    pub id: u64,
+    pub title: str,
+}
+
+@derive(Copy, bloody.Error)
+pub enum BookError {
+    /// The library has no book with this id.
+    @bloody.Error(status: 404)
+    NoSuchBook { id: u64 },
+    /// This book is not lent any more.
+    @bloody.Error(status: 410)
+    Withdrawn,
+}
+
+/// A fixed catalog stands in for a table.
+pub fn find_book(id: u64) -> Book fails { BookError } {
+    match id {
+        1 => Book { id, title: "Dune" },
+        2 => Book { id, title: "Emma" },
+        3 => fail BookError.Withdrawn,
+        _ => fail BookError.NoSuchBook { id },
+    }
+}
+
+/// Read one book
+@derive(bloody.Route)
+pub fn get_books_by_id(_access: bloody.Public, id: u64) -> Book fails { BookError } {
+    find_book(id)?
+}
+// --8<-- [end:book]

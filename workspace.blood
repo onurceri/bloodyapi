@@ -1,5 +1,5 @@
 Workspace {
-    members: ["bloody", "auth", "once", "examples/shop", "examples/starter", "cli", "tools"]
+    members: ["bloody", "auth", "once", "examples/shop", "examples/starter", "examples/tutorial", "cli", "tools"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }
