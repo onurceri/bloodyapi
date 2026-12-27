@@ -14,7 +14,7 @@ Its signature is the contract.
 [![Blood 0.0.25](https://img.shields.io/badge/Blood-0.0.25-d7263d)](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 [![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)](#status-and-limits)
 
-**[Documentation](https://onurceri.github.io/bloodyapi/)**
+**[Documentation](https://onurceri.github.io/bloodyapi/)** · **[Release notes](https://onurceri.github.io/bloodyapi/about/release-notes/)**
 
 [Quick start](#quick-start) · [Tutorial](https://onurceri.github.io/bloodyapi/tutorial/) · [Reference](https://onurceri.github.io/bloodyapi/reference/) · [Example app](examples/shop) · [For coding agents](AGENTS.md)
 

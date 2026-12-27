@@ -57,4 +57,4 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 ## Platforms
 
 What Blood 0.0.25 supports, among them macOS on Apple silicon and Linux. Bloody's CI tests
-every change on Linux, and releases on macOS too.
+every change on Linux. Releases are tested on macOS by hand.
