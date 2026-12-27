@@ -12,7 +12,13 @@ pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         let all = endpoints()
         for i in 0..all.len() {
-            b.add(method_of(all[i].method), all[i].path, i.to_u32())?
+            // `%2F` belongs to the value it is written in; `path_text` decodes it.
+            b.add(
+                method_of(all[i].method),
+                all[i].path,
+                i.to_u32(),
+                http.RoutePolicy { encoding: .Encoded },
+            )?
         }
         b.add(.Get, "/openapi.json", OPENAPI_ID)?
         b.add(.Get, "/docs", DOCS_ID)?

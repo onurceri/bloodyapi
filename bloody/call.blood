@@ -142,7 +142,12 @@ pub fn body_of<T: std.Json>(call: Call) -> T fails { http.Answered } {
     } catch {
         std.json.Bad { at, field, expected, .. } => fail http.Answered {
             answer: match field {
-                .Some(name) => problem(422, "bad_input", "${name}: expected ${expected}"),
+                .Some(name) => problem(
+                    422,
+                    "bad_input",
+                    "${name}: expected ${expected}",
+                    .Some(name.clone()),
+                ),
                 .None => problem(422, "bad_input", "body: expected ${expected} at byte ${at}"),
             },
         },
@@ -161,9 +166,19 @@ pub fn query_of<T: Query>(call: Call) -> T fails { http.Answered } {
     }
 }
 
+/// A `{name}` of the path, percent-decoded once. `+` stays `+`.
 pub fn path_text(call: Call, slot: u64, name: str) -> str fails { http.Answered } {
-    if call.request is .Some(req) && req.param(slot) is .Some(text) { return text }
-    fail http.Answered { answer: bad_input(name, "UTF-8 text", "malformed text") }
+    if call.request is .Some(req) && req.param(slot) is .Some(raw) {
+        let text: str = ""
+        let decoded: bool = try {
+            std.url.decode_segment(raw, mut text)?
+            true
+        } catch {
+            std.Malformed { .. } => false,
+        }
+        if decoded { return text }
+    }
+    fail http.Answered { answer: bad_input(name, "percent-encoded UTF-8", "malformed text") }
 }
 
 pub fn path_number(call: Call, slot: u64, name: str) -> u64 fails { http.Answered } {
@@ -186,7 +201,7 @@ pub fn path_refined(name: str, expected: str, found: u64) -> http.Answered {
 }
 
 pub fn bad_input(field: str, expected: str, found: str) -> http.Response {
-    problem(422, "bad_input", "${field}: expected ${expected}, found ${found}")
+    problem(422, "bad_input", "${field}: expected ${expected}, found ${found}", .Some(field.clone()))
 }
 
 pub fn ok<T: std.Json>(value: T) -> http.Response { http.Response.json(200, value) }
