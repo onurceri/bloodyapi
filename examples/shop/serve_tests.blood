@@ -1,14 +1,113 @@
 /// What the documentation promises about the running server.
 namespace shop
 
+/// Keeps its reactor busy for a second.
+@derive(bloody.Route)
+fn get_busy(_access: bloody.Public) -> str needs { std.sys.Clock } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < 1_000_000_000 {}
+    "done"
+}
+
 @derive(bloody.Route)
 fn get_quick(_access: bloody.Public) -> str { "ok" }
+
+layer BusyAndQuick: bloody.Api needs { std.sys.Clock } {
+    fn routes(mut call: bloody.Call) {
+        Route_for_get_busy(mut call)
+        Route_for_get_quick(mut call)
+    }
+}
 
 /// Says each time the app's routes are visited.
 layer Visits: bloody.Api needs { std.sys.Stdio } {
     fn routes(mut call: bloody.Call) {
         std.sys.Stdio.eprintln("visit")
         Route_for_get_quick(mut call)
+    }
+}
+
+const PORT: u16 = 18101
+
+fn server_vars(workers: str) -> std.sys.EnvMap fails { std.Malformed } {
+    let port: str = "${PORT}"
+    if workers == "" {
+        std.sys.EnvMap.from([("PORT", port)])?
+    } else {
+        std.sys.EnvMap.from([("PORT", port), ("WORKERS", workers.clone())])?
+    }
+}
+
+/// The whole answer to one `GET`, over a socket of its own.
+fn fetch(path: str) -> str needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let socket = std.sys.Net.connect(std.sys.SocketAddr.localhost(PORT), .None)?
+    defer { std.sys.Net.close(move socket) ?? () }
+    std.sys.Net.send(socket, "GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")?
+    let answer: std.bytes.Bytes = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(socket, mut answer, 4096)? > 0 {}
+    std.bytes.to_str(answer.view_of())?.clone()
+}
+
+fn pause(ms: i64) needs { std.tasks.Tasks } {
+    std.tasks.sleep(std.time.millis(ms)) ?? ()
+}
+
+test "a slow request delays no other, and a stop lets it finish" {
+    provide {
+        std.tasks.PoolTasks,
+        std.sys.Env.Fixed(server_vars("")?),
+        std.sys.Signals.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Net.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+    } {
+        provide { BusyAndQuick } {
+            provide { bloody.App("Busy", "0.1.0") } {
+                scope {
+                    let server = fork { bloody.serve("busy") }
+                    let up = false
+                    for _try in 0..200 {
+                        up = (fetch("/quick") ?? "").contains("ok")
+                        if up { break () }
+                        pause(10)
+                    }
+                    let slow = fork { fetch("/busy") ?? "" }
+                    pause(200)
+                    let before = std.sys.Clock.now()
+                    let quick = fetch("/quick") ?? ""
+                    let waited = std.sys.Clock.now() - before
+                    std.sys.Signals.Test.inject(.Term)
+                    let finished = std.tasks.Task.join_ok(move slow)
+                    let code = std.tasks.Task.join_ok(move server)
+                    assert up
+                    assert quick.contains("ok")
+                    assert waited < 500_000_000
+                    assert finished.contains("done")
+                    assert code == 0
+                }
+            }
+        }
+    }
+}
+
+test "a number of workers out of range stops the start" {
+    provide {
+        std.tasks.PoolTasks,
+        std.sys.Env.Fixed(server_vars("0")?),
+        std.sys.Signals.Test,
+        std.sys.Stdio.Capture,
+        std.sys.Net.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+    } {
+        provide { BusyAndQuick } {
+            provide { bloody.App("Busy", "0.1.0") } {
+                assert bloody.serve("busy") == 2
+                assert std.sys.Stdio.Capture.stderr_text()?
+                    == "busy: WORKERS must be 1 to 64, not `0`\n"
+            }
+        }
     }
 }
 

@@ -1,9 +1,15 @@
-/// Runs an app: where it listens, how it stops, and which web pages may call it.
+/// Runs an app: where it listens, how it stops and which web pages may call it.
 namespace bloody
+
+priv const MAX_WORKERS: u64 = 64
+
+/// How often an idle reactor looks whether it should stop.
+priv const TICK_MS: u64 = 50
 
 /// Serves the provided `http.App` until `SIGTERM` or Ctrl-C, then finishes the requests under
 /// way. `PORT` chooses the port, 8080 when unset. It listens on this machine only, unless
-/// `HOST` is `0.0.0.0`. Answers the program's exit code.
+/// `HOST` is `0.0.0.0`. `WORKERS` chooses how many requests are handled at once: when unset, one
+/// for each CPU, at least 2 and at most 8. Answers the program's exit code.
 pub fn serve(name: str) -> u8
     needs {
         http.App,
@@ -13,6 +19,7 @@ pub fn serve(name: str) -> u8
         std.sys.Clock,
         std.sys.Signals,
         std.sys.Stdio,
+        std.tasks.Tasks,
     }
 {
     let port_text: str = std.sys.Env.var("PORT") ?? "8080"
@@ -30,6 +37,16 @@ pub fn serve(name: str) -> u8
             return 2
         },
     }
+    let workers: u64 = if std.sys.Env.var("WORKERS") is .Some(text) {
+        let asked: u64 = std.num.parse_u64(text) ?? 0
+        if asked == 0 || asked > MAX_WORKERS {
+            std.sys.Stdio.eprintln("${name}: WORKERS must be 1 to ${MAX_WORKERS}, not `${text}`")
+            return 2
+        }
+        asked
+    } else {
+        default_workers()
+    }
     let listener: std.os.Fd = try {
         http.listen_on(options.addr, port.to_u16())?
     } catch {
@@ -43,16 +60,116 @@ pub fn serve(name: str) -> u8
         let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int])?
         defer { std.sys.Signals.close(move signals) ?? () }
         std.sys.Stdio.eprintln("${name}: http://${host}:${port}/docs")
-        http.serve_on_signals(listener, signals, options, |_ms: u64| -> http.TickAction {
-            http.TickAction.Continue
-        })?
-        0
+        if workers == 1 {
+            http.serve_on_signals(listener, signals, options, |_ms: u64| -> http.TickAction {
+                http.TickAction.Continue
+            })?
+            0
+        } else {
+            // Said once here, not by each reactor.
+            let _ = http.compile_app()?
+            serve_many(name, listener, signals, options, workers)
+        }
     } catch {
         std.sys.IoError { .. } => {
             std.sys.Stdio.eprintln("${name}: the system refused to listen or to wait for requests")
             1
         },
         conflict => { std.sys.Stdio.eprintln("${name}: ${std.text.show(conflict)}"); 1 },
+    }
+}
+
+priv fn default_workers() -> u64 needs { std.tasks.Tasks } {
+    let cpus: u64 = std.tasks.Tasks.width()
+    if cpus < 2 { 2 } else if cpus > 8 { 8 } else { cpus }
+}
+
+/// Runs `workers` reactors over one listener. This task waits for the signal, so a slow handler
+/// cannot delay it, and then tells every reactor to stop. A reactor that fails stops them all.
+priv fn serve_many(
+    name: str,
+    listener: std.os.Fd,
+    signals: std.sys.SignalWatcher,
+    options: http.ServeOptions,
+    workers: u64,
+) -> u8
+    needs {
+        http.App,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Signals,
+        std.sys.Stdio,
+        std.tasks.Tasks,
+    }
+{
+    let stop = std.sync.Atomic.new(false)
+    let failed = std.sync.Atomic.new(false)
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _i in 0..workers {
+            tasks.push_linear(fork { reactor(name, listener, options, stop, failed) })
+        }
+        try {
+            while !stop.load(std.sync.Ordering.Acquire) {
+                let pause: Option<u64> = .Some(TICK_MS * 1_000_000)
+                if std.sys.Signals.wait(signals, pause)? is .Some(_) {
+                    stop.store(true, std.sync.Ordering.Release)
+                }
+            }
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("${name}: the system refused to watch for signals")
+                failed.store(true, std.sync.Ordering.Release)
+                stop.store(true, std.sync.Ordering.Release)
+            },
+        }
+        for t in move tasks { std.tasks.Task.join_ok<()>(move t) }
+    }
+    if failed.load(std.sync.Ordering.Acquire) { 1 } else { 0 }
+}
+
+priv fn reactor(
+    name: str,
+    listener: std.os.Fd,
+    options: http.ServeOptions,
+    stop: std.sync.Atomic<bool>,
+    failed: std.sync.Atomic<bool>,
+)
+    needs {
+        http.App,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
+    let ticking = http.ServeOptions { addr: options.addr, tick_ms: .Some(TICK_MS) }
+    try {
+        // A watcher of no signals: `serve_on_signals` waits with the system's poller. `serve_on`
+        // would use io_uring on Linux, which accepts connections for a reactor that is still
+        // busy in a handler.
+        let none = std.sys.Signals.open([])?
+        defer { std.sys.Signals.close(move none) ?? () }
+        http.serve_on_signals(listener, none, ticking, |_ms: u64| -> http.TickAction {
+            if stop.load(std.sync.Ordering.Acquire) {
+                http.TickAction.Stop
+            } else {
+                http.TickAction.Continue
+            }
+        })?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("${name}: the system refused to listen or to wait for requests")
+            failed.store(true, std.sync.Ordering.Release)
+            stop.store(true, std.sync.Ordering.Release)
+        },
+        conflict => {
+            std.sys.Stdio.eprintln("${name}: ${std.text.show(conflict)}")
+            failed.store(true, std.sync.Ordering.Release)
+            stop.store(true, std.sync.Ordering.Release)
+        },
     }
 }
 

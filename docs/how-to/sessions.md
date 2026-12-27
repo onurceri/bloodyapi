@@ -51,7 +51,7 @@ Then replace `main` in `main.blood`:
 
 ```rust
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
-    serve_with_jwt()
+    provide { std.tasks.PoolTasks } { serve_with_jwt() }
 }
 ```
 

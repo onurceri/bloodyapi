@@ -7,7 +7,7 @@ Provide `bloody.Cors` with the origins, separated by commas, **inside** `bloody.
 
 ```rust
 provide { bloody.App("Shop", "0.1.0") } {
-    provide { bloody.Cors("https://shop.example") } { bloody.serve("shop") }
+    provide { bloody.Cors("https://shop.example"), std.tasks.PoolTasks } { bloody.serve("shop") }
 }
 ```
 
@@ -17,7 +17,8 @@ The tutorial's app does it together with [two more layers](http-routes.md):
 --8<-- "examples/tutorial/extend.blood:serve"
 ```
 
-Call `serve_for_web()` in `main` in place of the line with `bloody.App` and `bloody.serve`.
+In `main`, put `provide { std.tasks.PoolTasks } { serve_for_web() }` in place of the lines with
+`bloody.App` and `bloody.serve`.
 
 ## What it answers
 

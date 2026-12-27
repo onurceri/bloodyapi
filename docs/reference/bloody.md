@@ -102,12 +102,14 @@ The first route id for routes that you add in a [layer over `App`](../how-to/htt
 
 ```rust
 pub fn serve(name: str) -> u8
-    needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks }
 ```
 
 Serves the provided `http.App` until `SIGTERM` or Ctrl-C, and returns the program's exit code.
-It reads `PORT` and `HOST`; `name` starts its messages. See
-[settings](../how-to/settings.md).
+It reads `PORT`, `HOST` and `WORKERS`; `name` starts its messages. Provide
+`std.tasks.PoolTasks` in `main`. The [workers](../how-to/settings.md#workers) run at the same
+time, so what the app's layers hold must be safe to share between threads; the compiler checks
+it. See [settings](../how-to/settings.md).
 
 ## `Cors`
 

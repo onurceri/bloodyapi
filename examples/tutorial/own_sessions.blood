@@ -40,7 +40,15 @@ pub layer TokenRoutes: bloody.Api needs { bloody.Sessions } {
 
 /// Serves it, with the secret from `JWT_SECRET`.
 pub fn serve_with_jwt() -> u8
-    needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Signals,
+        std.sys.Stdio,
+        std.tasks.Tasks,
+    }
 {
     let secret: str = std.sys.Env.var("JWT_SECRET") ?? ""
     provide { JwtSessions(secret) } {

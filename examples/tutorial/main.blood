@@ -107,12 +107,15 @@ pub fn main() -> u8
 {
     let file: str = std.sys.Env.var("DATABASE") ?? "app.db"
     try {
-        provide { sql.sqlite.Open(file, .{}) } {
+        // Reads get connections of their own, so a slow write does not hold them up.
+        provide { sql.sqlite.Open(file, .{ readers: 8 }) } {
             // SQLite's usual setting can lose the last answered writes when the power fails.
             sql.exec_script("PRAGMA synchronous = FULL")?
             let _ = sql.migrate(migrations().view_of())?
             provide { Routes } {
-                provide { bloody.App("tutorial", "0.1.0") } { bloody.serve("tutorial") }
+                provide { bloody.App("tutorial", "0.1.0"), std.tasks.PoolTasks } {
+                    bloody.serve("tutorial")
+                }
             }
         }
     } catch {
