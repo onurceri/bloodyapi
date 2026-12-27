@@ -61,7 +61,7 @@ each part joined with `&&`. On a `str`, `self != ""` becomes `minLength: 1`.
 
 ## What the document does not show
 
-- Rules on length, such as `self.len() <= 100`: Blood 0.0.19 does not pass their text on.
+- Rules on length, such as `self.len() <= 100`: Blood 0.0.25 does not pass their text on.
 - A name changed with `@std.Json(rename: ...)`; the field's own name is shown.
 - Doc comments on fields and types.
 - `404`, `405` and the [answers from Blood's server](errors.md#before-bloody).

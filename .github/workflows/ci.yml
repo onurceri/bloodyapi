@@ -18,8 +18,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Blood
         run: |
-          curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
-          sh "$RUNNER_TEMP/install.sh" --version 0.0.19
+          curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version 0.0.25
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg lock
       - run: blood run embed.main -- --check

@@ -2,6 +2,14 @@
 
 The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
 
+## 0.5.1 (2026-12-27)
+
+- Bloody works with Blood 0.0.25. What you write with Bloody does not change.
+
+To upgrade a project, install Blood 0.0.25, change the tag of every Bloody package in
+`package.blood` to `v0.5.1` and run `blood pkg lock`. Your database does not change. Blood now keeps
+its cache outside the project, so you can delete the project's old `.blood` folder.
+
 ## 0.5.0 (2026-12-23)
 
 - `bloody.auth` has `PUT /password`. It takes the current and the new password, ends every

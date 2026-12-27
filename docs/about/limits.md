@@ -1,6 +1,6 @@
 # Limits
 
-Bloody works with Blood 0.0.19, and its API may still change. Know these before you start.
+Bloody works with Blood 0.0.25, and its API may still change. Know these before you start.
 
 ## The server
 
@@ -56,5 +56,5 @@ Bloody works with Blood 0.0.19, and its API may still change. Know these before 
 
 ## Platforms
 
-What Blood 0.0.19 supports, among them macOS on Apple silicon and Linux. Bloody's CI tests
+What Blood 0.0.25 supports, among them macOS on Apple silicon and Linux. Bloody's CI tests
 every change on Linux, and releases on macOS too.

@@ -11,7 +11,7 @@ Its signature is the contract.
 
 [![CI](https://github.com/onurceri/bloodyapi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/onurceri/bloodyapi/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-d7263d)](https://github.com/anomalyco/blood/releases/tag/v0.0.19)
+[![Blood 0.0.25](https://img.shields.io/badge/Blood-0.0.25-d7263d)](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 [![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)](#status-and-limits)
 
 **[Documentation](https://onurceri.github.io/bloodyapi/)**
@@ -97,12 +97,12 @@ require a session, or `_access: bloody.Public` to let anyone call it
 
 ## Quick start
 
-**1.** Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) (Linux, or macOS on Apple silicon).
+**1.** Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) (Linux, or macOS on Apple silicon).
 
 **2.** Build the `bloody` command. `~/.local/bin` must be on your `PATH`:
 
 ```sh
-git clone --branch v0.5.0 https://github.com/onurceri/bloodyapi && cd bloodyapi
+git clone --branch v0.5.1 https://github.com/onurceri/bloodyapi && cd bloodyapi
 blood pkg lock
 blood build bloody.cli.main -o ~/.local/bin/bloody
 ```
@@ -175,7 +175,7 @@ Blood already ships HTTP, SQL and JSON, and Bloody builds on them. It adds only 
 
 ## Status and limits
 
-Bloody works with Blood 0.0.19, and its API may still change. Know these limits before you start:
+Bloody works with Blood 0.0.25, and its API may still change. Know these limits before you start:
 
 - A handler that divides by zero or overflows a number stops the whole server, because Blood ends the process. Give inputs bounds, and run the server under something that restarts it.
 - Requests are handled one at a time. Each sign-in spends about 10 ms on hashing the password, so a flood of them slows everyone down.

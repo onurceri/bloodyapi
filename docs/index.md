@@ -20,7 +20,7 @@ hide:
     Blood is pre-alpha and its cryptography is unaudited. Bloody is just as young, and its API may
     still change. Read the [limits](about/limits.md) before you build on it.
 
-These pages describe Bloody 0.5.0, which works with Blood 0.0.19.
+These pages describe Bloody 0.5.1, which works with Blood 0.0.25.
 
 ## One function, one endpoint
 
@@ -51,15 +51,15 @@ Ask for 5000 pages of a book, and the answer is:
 
 ## Install
 
-You need [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), on macOS on
+You need [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), on macOS on
 Apple silicon or on Linux, and Git. Blood's own README lists the
 [system requirements](https://github.com/anomalyco/blood#readme).
 
 === "1. Blood"
 
     ```sh
-    curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.19/tools/install/install.sh
-    sh install.sh --version 0.0.19
+    curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
+    sh install.sh --version 0.0.25
     export PATH="$HOME/.blood/bin:$PATH"
     ```
 
@@ -68,7 +68,7 @@ Apple silicon or on Linux, and Git. Blood's own README lists the
     `~/.local/bin` must be on your `PATH`.
 
     ```sh
-    git clone --branch v0.5.0 https://github.com/onurceri/bloodyapi && cd bloodyapi
+    git clone --branch v0.5.1 https://github.com/onurceri/bloodyapi && cd bloodyapi
     blood pkg lock
     blood build bloody.cli.main -o ~/.local/bin/bloody
     ```

@@ -4,7 +4,7 @@ This tutorial builds a small API for a library: a catalog of books, a reading li
 user, a reading log, and staff picks. Read the pages in order. Each one adds to the project of
 the page before.
 
-You need Blood 0.0.19 and the `bloody` command; see [Install](../index.md#install). If Blood is
+You need Blood 0.0.25 and the `bloody` command; see [Install](../index.md#install). If Blood is
 new to you, keep the [Blood primer](../how-to/blood-primer.md) open.
 
 ## How to read the examples

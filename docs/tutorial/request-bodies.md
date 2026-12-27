@@ -60,7 +60,7 @@ curl -X POST http://127.0.0.1:8080/reviews -d '{"title":"Dune",'
 ```
 
 - A missing field gets the same answer as a wrong one.
-- A rule on length, such as `self.len()`, is checked but its text is not shown: Blood 0.0.19
+- A rule on length, such as `self.len()`, is checked but its text is not shown: Blood 0.0.25
   does not pass it on. The answer names the type only.
 - Fields that the struct does not have are ignored.
 - `Content-Type` is not checked. The body is read as JSON.
