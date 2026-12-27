@@ -18,6 +18,8 @@ pub struct Endpoint {
     pub path: str,
     /// Its OpenAPI operation object, as JSON.
     pub operation: str,
+    /// The named types it refers to, one `name<TAB>schema` line each.
+    pub schemas: str,
 }
 
 pub struct Call {
