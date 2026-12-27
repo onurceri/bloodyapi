@@ -82,6 +82,7 @@ pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio }
 ```
 
 Turns the provided `Api` into an `http.App`, and adds `GET /openapi.json` and `GET /docs`.
+Both are built once, when the app starts.
 Server failures are written to standard error. Two handlers with the same method and path, or
 one on `/docs`, stop the server at start:
 

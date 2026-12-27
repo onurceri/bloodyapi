@@ -1,0 +1,31 @@
+/// What the documentation promises about the running server.
+namespace shop
+
+@derive(bloody.Route)
+fn get_quick(_access: bloody.Public) -> str { "ok" }
+
+/// Says each time the app's routes are visited.
+layer Visits: bloody.Api needs { std.sys.Stdio } {
+    fn routes(mut call: bloody.Call) {
+        std.sys.Stdio.eprintln("visit")
+        Route_for_get_quick(mut call)
+    }
+}
+
+test "the document and its page are built once, when the app starts" {
+    provide { std.sys.Stdio.Capture } {
+        provide { Visits } {
+            provide { bloody.App("Visits", "0.1.0") } {
+                let document = bloody.openapi("Visits", "0.1.0")
+                std.sys.Stdio.Capture.clear_stderr()
+                for _again in 0..2 {
+                    let served = http.call(.Get, "/openapi.json", "", "")
+                    assert std.bytes.to_str(served.body.as_bytes())? == document
+                    assert http.call(.Get, "/docs", "", "").status == 200
+                }
+                // `http.call` visits them once to build its router. Answering adds no visit.
+                assert std.sys.Stdio.Capture.stderr_text()? == "visit\nvisit\nvisit\nvisit\n"
+            }
+        }
+    }
+}
