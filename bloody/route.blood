@@ -16,11 +16,15 @@ pub fn CurrentUser.id(u: CurrentUser) -> u64 { u.id }
 @derive(Copy, Eq, Show)
 pub struct Public {}
 
+/// What `@bloody.Route(..)` may set, on the access parameter only. Left out, the path comes from
+/// the function's name and the status from its method and return type.
+pub struct RouteAttrs { pub path: str = "", pub status: u16 = 0 }
+
 /// Derive on a handler named `<method>_<segments>`: `post_orders`, `get_orders_by_id`.
-@deriver(derive_route, uses: [
+@deriver(derive_route, attrs: RouteAttrs, uses: [
     Call, http.Answered, http.Response,
     listing, list, turn, answer, current_user, anyone, body_of, query_of, path_text, path_number, path_refined,
-    created, ok, no_content, error_table, error_at, failed, unavailable, begin_once, answer_once, Once,
+    created, ok, no_content, http.Response.json, http.Response.empty, error_table, error_at, failed, unavailable, begin_once, answer_once, Once,
 ])
 pub trait Route {
     fn route(mut call: Call)
@@ -44,7 +48,41 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let std.meta.DefShape.Fn { sig, doc } = info.shape else {
         fail refuse("", "`bloody.Route` goes on a handler function; `${info.name}` is not one")
     }
-    let (method, path) = route_of(sig.name)?
+    let stated_path: Option<str> = .None
+    let stated_status: Option<u64> = .None
+    let status_at: str = sig.name.clone()
+    let path_at: str = sig.name.clone()
+    for p in sig.params {
+        if p.attrs.len() == 0 { continue }
+        let ty_path = named_path(s, p.ty)
+        if ty_path != "bloody.CurrentUser" && ty_path != "bloody.Public" {
+            fail refuse(
+                p.name,
+                "`@bloody.Route(..)` goes on the access parameter; move it to the `CurrentUser` or `Public` parameter",
+            )
+        }
+        if std.meta.has_attr(p.attrs, "path")? {
+            stated_path = .Some(std.meta.attr_str(p.attrs, "path", "")?)
+            path_at = p.name.clone()
+        }
+        if std.meta.has_attr(p.attrs, "status")? {
+            stated_status = .Some(std.meta.attr_int(p.attrs, "status", 0)?.to_u64())
+            status_at = p.name.clone()
+        }
+    }
+    let (method, named) = route_of(sig.name)?
+    let path: str = if stated_path is .Some(written) {
+        check_path(path_at, written)?
+        written.clone()
+    } else if named == "" {
+        fail refuse(
+            sig.name,
+            "`${sig.name}` needs a path after its method, such as `get_orders`",
+        )
+    } else {
+        named
+    }
+    check_values(path_at, path)?
     let has_body = method == "POST" || method == "PUT" || method == "PATCH"
     // Enums say what the caller did wrong; the other two mean the server failed.
     let declared: Vec<std.meta.Def> = []
@@ -64,6 +102,9 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let in_path: u64 = 0
     let params: Vec<str> = []
     let args: Vec<std.meta.CallArg> = []
+    // Each input is read into a local, so a bad one is refused before a key is claimed.
+    let inputs: Vec<std.meta.Step> = []
+    let schemas: Vec<str> = []
     let guard = std.meta.unit(mut b)
     let guard_ty = sig.return_type
     let once = false
@@ -102,12 +143,13 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         let key = std.meta.str_lit(mut b, p.name)
         if path.contains("{${p.name}}") {
             let slot = std.meta.uint_lit(mut b, slot_of(path, p.name))
-            let schema = param_schema(s, p.ty, p.refined)?
+            let schema = param_schema(s, p.ty, p.refined, mut schemas)?
             params.push(
                 "{\"name\":${json_str(p.name)},\"in\":\"path\",\"required\":true,\"schema\":${schema}}",
             )
             in_path += 1
-            args.push(std.meta.read_arg(path_value(s, mut b, call, slot, key, p)?))
+            let value = path_value(s, mut b, call, slot, key, p)?
+            args.push(input(mut b, mut inputs, p, value))
             continue
         }
         let ty = p.ty
@@ -121,12 +163,12 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             if body_schema != "" {
                 fail refuse(p.name, "`${sig.name}` takes two bodies; join them in one struct")
             }
-            body_schema = field_schema(s, ty, .None, 0u64)?
+            body_schema = field_schema(s, ty, .None, 0u64, mut schemas)?
             let body_of = std.meta.declared_use(s, "bloody.body_of")?
-            args.push(std.meta.read_arg(quote { $body_of::<$(ty)>($call)? }))
+            args.push(input(mut b, mut inputs, p, quote { $body_of::<$(ty)>($call)? }))
         } else {
             for f in fields {
-                let schema = param_schema(s, f.ty, f.refined)?
+                let schema = param_schema(s, f.ty, f.refined, mut schemas)?
                 let optional = std.meta.instance_item(s, f.ty, "std.Option") is .Some(_)
                 let needed: str = if f.default is std.meta.Default.Required && !optional {
                     "true"
@@ -138,7 +180,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
                 )
             }
             let query_of = std.meta.declared_use(s, "bloody.query_of")?
-            args.push(std.meta.read_arg(quote { $query_of::<$(ty)>($call)? }))
+            args.push(input(mut b, mut inputs, p, quote { $query_of::<$(ty)>($call)? }))
         }
     }
     if access == "" {
@@ -164,24 +206,36 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
 
     let returns_nothing = std.meta.ty_node(s, sig.return_type) is std.meta.TyNode.Unit
-    let status: u64 = if returns_nothing { 204 } else if method == "POST" { 201 } else { 200 }
+    let status: u64 = stated_status
+        ?? if returns_nothing { 204 } else if method == "POST" { 201 } else { 200 }
+    if status < 200 || status > 299 {
+        fail refuse(
+            status_at,
+            "`status: ${status}` is not a success status; use 200 to 299, and fail with a `bloody.Error` for the rest",
+        )
+    }
+    if status == 204 && !returns_nothing {
+        fail refuse(
+            status_at,
+            "`status: 204` sends no body, but `${sig.name}` returns a value; return nothing, or use another status",
+        )
+    }
+    if returns_nothing && status != 204 && status != 202 {
+        fail refuse(
+            status_at,
+            "`${sig.name}` returns nothing, so its status is 204 or 202; return a value to answer ${status}",
+        )
+    }
     let result: str = if returns_nothing {
         ""
     } else {
-        field_schema(s, sig.return_type, .None, 0u64)?
+        field_schema(s, sig.return_type, .None, 0u64, mut schemas)?
     }
     let needs = [json_str(std.meta.def_info(s, d).path) for d in sig.needs]
-    let uses = ["`${std.meta.def_info(s, d).path}`" for d in sig.needs]
-    let about: str = if uses.len() == 0 {
-        "Touches no service."
-    } else {
-        "Uses ${std.text.join(uses, ", ")}."
-    }
     // The doc comment's first line is the summary, and the rest opens the description.
     let summary: str = doc.split("\n")[0].trim().clone()
     let rest: str = doc[doc.split("\n")[0].len()..doc.len()].trim().clone()
-    if rest != "" { about = "${rest}\n\n${about}" }
-    let head = "{\"operationId\":${json_str(sig.name)},\"tags\":[${json_str(path.split("/")[1])}],\"summary\":${json_str(summary)},\"description\":${json_str(about)},\"x-needs\":[${std.text.join(needs, ",")}],\"parameters\":[${std.text.join(params, ",")}]"
+    let head = "{\"operationId\":${json_str(sig.name)},\"tags\":[${json_str(path.split("/")[1])}],\"summary\":${json_str(summary)},\"description\":${json_str(rest)},\"x-needs\":[${std.text.join(needs, ",")}],\"parameters\":[${std.text.join(params, ",")}]"
     if body_schema != "" {
         head.push(
             ",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":${body_schema}}}}",
@@ -193,37 +247,41 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let run = quote { $target(..$args) }
     if sig.fails.len() > 0 { run = quote { $run? } }
     let ret = sig.return_type
-    let success = if returns_nothing {
+    let status_lit = std.meta.uint_lit(mut b, status)
+    let success = if returns_nothing && status == 204 {
         let no_content = std.meta.declared_use(s, "bloody.no_content")?
         quote { $run; $no_content() }
-    } else {
+    } else if returns_nothing {
+        let empty = std.meta.declared_use(s, "http.Response.empty")?
+        quote { $run; $empty($status_lit) }
+    } else if status == 200 || status == 201 {
         let send = std.meta.declared_use(s, if status == 201 {
             "bloody.created"
         } else {
             "bloody.ok"
         })?
         quote { let bloody_reply: $(ret) = $run; $send::<$(ret)>(bloody_reply) }
+    } else {
+        let json = std.meta.declared_use(s, "http.Response.json")?
+        quote { let bloody_reply: $(ret) = $run; $json::<$(ret)>($status_lit, bloody_reply) }
     }
+    // The order is: access, inputs, the key, the handler.
+    let steps: Vec<std.meta.Step> = [
+        std.meta.Step.Let { name: "bloody_access", ty: guard_ty, value: guard },
+    ]
+    for step in inputs { steps.push(step.clone()) }
     if once {
         let begin = std.meta.declared_use(s, "bloody.begin_once")?
         let who = std.meta.local(mut b, "bloody_access")
-        success = std.meta.seq(
-            mut b,
-            [
-                std.meta.Step.Let {
-                    name: "bloody_once",
-                    ty: once_ty,
-                    value: quote { $begin(mut $call, $who)? },
-                },
-            ],
-            success,
+        steps.push(
+            std.meta.Step.Let {
+                name: "bloody_once",
+                ty: once_ty,
+                value: quote { $begin(mut $call, $who)? },
+            },
         )
     }
-    success = std.meta.seq(
-        mut b,
-        [std.meta.Step.Let { name: "bloody_access", ty: guard_ty, value: guard }],
-        success,
-    )
+    success = std.meta.seq(mut b, steps, success)
     let answered = std.meta.declared_use(s, "http.Answered")?
     let arms: Vec<std.meta.MatchArm> = []
     let may_answer = access == "user" || in_path > 0 || sig.params.len() > 1
@@ -306,10 +364,10 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let listing = std.meta.declared_use(s, "bloody.listing")?
     let list = std.meta.declared_use(s, "bloody.list")?
     let turn = std.meta.declared_use(s, "bloody.turn")?
-    let status_lit = std.meta.uint_lit(mut b, status)
+    let components: str = std.text.join(schemas, "\n")
     let body = quote {
         if $listing($call) {
-            $list(mut $call, $method, $path, $head, $status_lit, $result, $errors)
+            $list(mut $call, $method, $path, $head, $status_lit, $result, $errors, $components)
         } else {
             if $turn(mut $call) { $send_reply } else { () }
         }
@@ -330,6 +388,18 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         unit_t,
         body,
     )
+}
+
+/// Keeps one input in a local, and passes the local to the handler.
+priv fn input(
+    mut b: std.meta.Builder,
+    mut inputs: Vec<std.meta.Step>,
+    p: std.meta.ParamSig,
+    value: std.meta.Expr,
+) -> std.meta.CallArg {
+    let name = "bloody_in_${p.name}"
+    inputs.push(std.meta.Step.Let { name: name.clone(), ty: p.ty, value })
+    std.meta.CallArg { convention: p.convention, value: std.meta.local(mut b, name) }
 }
 
 /// Reads one `{name}` of the path as the parameter's type.
@@ -407,10 +477,65 @@ priv fn route_of(name: str) -> (str, str) fails { std.meta.Refused } {
         }
         i += 1
     }
-    if path == "" {
-        fail refuse(name, "`${name}` needs a path after its method, such as `get_orders`")
-    }
     (method, path)
+}
+
+/// A stated path: `/` before each segment, and each one plain text or a whole `{name}`.
+priv fn check_path(at: str, path: str) fails { std.meta.Refused } {
+    if !path.starts_with("/") {
+        fail refuse(at, "`path: \"${path}\"` must start with `/`, as in `/order-items`")
+    }
+    let below: str = path[1..path.len()].clone()
+    for segment in below.split("/") {
+        if segment == "" {
+            fail refuse(
+                at,
+                "`${path}` has an empty segment; write one name between each `/`, with none at the end",
+            )
+        }
+        if segment.starts_with("{") && segment.ends_with("}") && segment.len() > 2 {
+            if only(segment[1..segment.len() - 1], "_") { continue }
+        }
+        if segment.contains("{") || segment.contains("}") {
+            fail refuse(at, "`${path}`: a value is a whole segment, such as `/{id}`")
+        }
+        if segment == "." || segment == ".." || !only(segment, "-._~") {
+            fail refuse(
+                at,
+                "`${path}`: write `${segment}` with letters, digits and `-._~`, or as a value `{name}`",
+            )
+        }
+    }
+}
+
+/// Whether each byte of `text` is an ASCII letter, a digit or one of `more`.
+priv fn only(text: str, more: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        let extra = false
+        for k in 0..more.len() {
+            if more.byte(k) == c { extra = true }
+        }
+        if !plain && !extra { return false }
+    }
+    true
+}
+
+/// Each `{name}` of a path reads one parameter.
+priv fn check_values(at: str, path: str) fails { std.meta.Refused } {
+    let parts = path.split("{")
+    let seen: Vec<str> = []
+    for i in 1..parts.len() {
+        let name: str = parts[i].split("}")[0].clone()
+        if seen.contains(name) {
+            fail refuse(
+                at,
+                "`${path}` uses `{${name}}` twice; give each value its own name",
+            )
+        }
+        seen.push(name)
+    }
 }
 
 priv fn named_path(s: std.meta.Schema, ty: std.meta.Ty) -> str {

@@ -5,7 +5,8 @@ priv const PROBLEM_REF: str = "{\"application/problem+json\":{\"schema\":{\"$$re
 priv const PROBLEM_SCHEMA: str = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"code\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"title\",\"status\",\"code\",\"detail\"]}"
 
 /// Adds one endpoint to a listing pass. `head` is its operation object, still open; `errors`
-/// has one `status<TAB>code<TAB>detail` line per answer.
+/// has one `status<TAB>code<TAB>detail` line per answer, and `schemas` one `name<TAB>schema`
+/// line per named type.
 pub fn list(
     mut call: Call,
     method: str,
@@ -14,6 +15,7 @@ pub fn list(
     status: u64,
     result: str,
     errors: str,
+    schemas: str,
 ) {
     let rows = [line.clone() for line in errors.split("\n") if line != ""]
     let operation = head.clone()
@@ -36,7 +38,14 @@ pub fn list(
         done.push(code)
     }
     operation.push("}}")
-    call.endpoints.push(Endpoint { method: method.clone(), path: path.clone(), operation })
+    call.endpoints.push(
+        Endpoint {
+            method: method.clone(),
+            path: path.clone(),
+            operation,
+            schemas: schemas.clone(),
+        },
+    )
 }
 
 /// The app's OpenAPI 3.1 document.
@@ -55,7 +64,18 @@ pub fn openapi(title: str, version: str) -> str needs { Api } {
         paths.push("${json_str(e.path)}:{${std.text.join(ops, ",")}}")
         done.push(e.path.clone())
     }
-    "{\"openapi\":\"3.1.0\",\"info\":{\"title\":${json_str(title)},\"version\":${json_str(version)}},\"paths\":{${std.text.join(paths, ",")}},\"components\":{\"schemas\":{\"Problem\":${PROBLEM_SCHEMA}},\"securitySchemes\":{\"session\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}"
+    let schemas: Vec<str> = ["\"Problem\":${PROBLEM_SCHEMA}"]
+    let named: Vec<str> = ["Problem"]
+    for e in all {
+        for row in e.schemas.split("\n") {
+            if row == "" { continue }
+            let cells = row.split("\t")
+            if named.contains(cells[0]) { continue }
+            schemas.push("${json_str(cells[0])}:${cells[1]}")
+            named.push(cells[0].clone())
+        }
+    }
+    "{\"openapi\":\"3.1.0\",\"info\":{\"title\":${json_str(title)},\"version\":${json_str(version)}},\"paths\":{${std.text.join(paths, ",")}},\"components\":{\"schemas\":{${std.text.join(schemas, ",")}},\"securitySchemes\":{\"session\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}"
 }
 
 /// Swagger UI over `/openapi.json`. The assets come from a CDN, pinned by version and hash.

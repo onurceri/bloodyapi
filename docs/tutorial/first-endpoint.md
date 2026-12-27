@@ -22,6 +22,9 @@ Three parts make this an endpoint.
 A name starts with `get_`, `post_`, `put_`, `patch_` or `delete_`. Each following `_word` is a
 path segment, and `_by_name` is a value in the path.
 
+A path the name cannot say, such as `/order-items`, is
+[written on the access parameter](path-parameters.md#a-path-the-name-cannot-say).
+
 **It states who may call it.** `_access: bloody.Public` lets anyone call it.
 
 The first line of the doc comment (`///`) is the endpoint's summary in the API document.

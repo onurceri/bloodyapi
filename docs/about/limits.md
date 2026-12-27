@@ -28,8 +28,8 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 - A `str` in the path is not percent-decoded.
 - A path value is `str`, `u64` or a refined `u64`. Query fields are few in
   [type](../reference/bloody.md#query).
-- A handler cannot read other request headers, set response headers or choose another success
-  status. A [layer](../how-to/http-routes.md) can change answers from outside.
+- A handler cannot read other request headers or set response headers. A
+  [layer](../how-to/http-routes.md) can change answers from outside.
 - Bodies and answers are JSON. There are no forms or file uploads.
 - Refusals by Blood's server, such as for malformed HTTP, are plain text without a `code`.
 

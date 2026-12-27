@@ -17,16 +17,23 @@ pub trait Route { fn route(mut call: Call) }
 `get_authors_by_author_books` is `GET /authors/{author}/books`. A name of a path value is one
 word, because `_` separates segments.
 
+**Stated path and status.** The access parameter may carry
+`@bloody.Route(path: "/order-items/{id}", status: 202)`. Both keys may be left out. The name
+still gives the method, and with a `path` it needs nothing else: `get`, `post`. A path starts with
+`/`; each segment is a `{name}` of a parameter, or letters, digits and `-._~`. A status is from
+200 to 299.
+
 **Access.** Exactly one parameter of type `bloody.CurrentUser` or `bloody.Public`.
 
 **Needs and fails.** A handler may declare `needs`. It may `fail` with enums that derive
 `bloody.Error`, with `sql.Error` and with `bloody.Unavailable`.
 
-**Success status.** `204` when it returns nothing, else `201` for `post_` and `200` for the
-rest.
+**Success status.** The stated one. Else `204` when it returns nothing, `201` for `post_` and
+`200` for the rest. A handler that returns nothing answers `204` or `202`; one that returns a
+value cannot answer `204`.
 
-**Order of checks.** Method and path, then access, then, for a `Once` handler, the key, then the
-inputs, then the handler.
+**Order of checks.** Method and path, then access, then the inputs, then, for a `Once` handler,
+the key, then the handler.
 
 ### Inputs
 
@@ -247,13 +254,13 @@ does.
 ## The API document
 
 ```rust
-pub struct Endpoint { pub method: str, pub path: str, pub operation: str }
+pub struct Endpoint { pub method: str, pub path: str, pub operation: str, pub schemas: str }
 pub fn endpoints() -> Vec<Endpoint> needs { Api }
 pub fn openapi(title: str, version: str) -> str needs { Api }
 ```
 
 `endpoints` lists the app's endpoints in order; `operation` is the OpenAPI operation object as
-JSON. `openapi` is the whole document, the same text that `/openapi.json` serves.
+JSON, and `schemas` the named types it refers to, one `name<TAB>schema` line each. `openapi` is the whole document, the same text that `/openapi.json` serves.
 
 ## Used by generated code
 

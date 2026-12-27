@@ -24,12 +24,12 @@ For `post_logs`, the document says among other things:
   "operationId": "post_logs",
   "tags": ["logs"],
   "summary": "Record pages you read",
-  "description": "Uses `sql.Db`.",
+  "description": "",
   "x-needs": ["sql.Db"]
 }
 ```
 
-and for the body's `pages` field:
+and, in `components.schemas`, for the body's `pages` field:
 
 ```json
 "pages": {"type": "integer", "minimum": 1, "maximum": 1000, "x-rule": "1 <= self && self <= 1000"}
@@ -37,13 +37,13 @@ and for the body's `pages` field:
 
 | In your code | In the document |
 |---|---|
-| the function's name | `operationId`, the method and the path |
+| the function's name | `operationId`, the method and, unless stated, the path |
 | the first path segment | the tag that groups endpoints |
 | the doc comment | `summary` (first line) and `description` (the rest) |
-| `needs` | `x-needs`, and a sentence in `description` |
+| `needs` | `x-needs` |
 | `CurrentUser` | the `session` bearer security, and a `401` |
 | `Once` | the `Idempotency-Key` header, and `key_reused` |
-| parameters and types | parameters, request body and schemas |
+| parameters and types | parameters, request body and schemas; structs and enums by name |
 | `fails` | one answer for each status |
 
 Check the document in a test as well:

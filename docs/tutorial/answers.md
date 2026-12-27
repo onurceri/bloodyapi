@@ -21,7 +21,8 @@ The status follows from the method and the return type.
 | `post_` that returns a value | `201` |
 | any other that returns a value | `200` |
 
-There is no way to choose another success status. For a failure, see [errors](errors.md).
+To answer with another, such as `202`, write it on the access parameter:
+`@bloody.Route(status: 202) user: bloody.CurrentUser`. For a failure, see [errors](errors.md).
 
 ## A list
 
