@@ -57,7 +57,8 @@ pub fn main() -> u8
             let _ = sql.migrate(migrations().view_of())?
             provide { Routes } {
                 provide { bloody.App("starter", "0.1.0") } {
-                    provide { std.tasks.PoolTasks } { bloody.serve("starter") }
+                    // One line for each request, to standard error.
+                    provide { bloody.AccessLog, std.tasks.PoolTasks } { bloody.serve("starter") }
                 }
             }
         }

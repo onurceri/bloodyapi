@@ -15,7 +15,6 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 - It speaks plain HTTP. Put a proxy in front for TLS.
 - A body is at most 1 MiB.
 - There are no limits by client address, because Blood does not give handlers that address.
-- The server writes no request log.
 - Run one server for one database.
 
 ## Accounts

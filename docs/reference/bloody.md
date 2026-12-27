@@ -111,6 +111,15 @@ It reads `PORT`, `HOST` and `WORKERS`; `name` starts its messages. Provide
 time, so what the app's layers hold must be safe to share between threads; the compiler checks
 it. See [settings](../how-to/settings.md).
 
+## `AccessLog`
+
+```rust
+pub layer AccessLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio }
+```
+
+Writes a line to standard error for each request. Provide it inside `App`. See
+[logs](../how-to/settings.md#logs).
+
 ## `Cors`
 
 ```rust

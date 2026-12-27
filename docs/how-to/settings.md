@@ -77,12 +77,28 @@ sets the title and version of the [API document](../reference/openapi.md).
 
 ## Logs
 
-The server writes no request log. It writes to standard error its address at start, and one line
-for each server failure:
+The server writes to standard error its address at start, and one line for each server failure:
 
 ```text
 bloody: /entries: Error.NotFound
 ```
+
+`bloody.AccessLog` adds a line for each request: method, path, status and time taken. Provide it
+inside `bloody.App`; a new project does.
+
+```rust
+provide { bloody.App("Shop", "0.1.0") } {
+    provide { bloody.AccessLog, std.tasks.PoolTasks } { bloody.serve("shop") }
+}
+```
+
+```text
+POST /orders 201 3ms
+```
+
+Headers, the query and the body are never written. Bytes of the path that are not visible ASCII
+are percent-encoded. A request that Blood's server refuses itself, such as malformed HTTP, has
+no line.
 
 ## Server limits
 

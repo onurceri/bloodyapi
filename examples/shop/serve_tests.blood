@@ -111,6 +111,28 @@ test "a number of workers out of range stops the start" {
     }
 }
 
+test "the request log names the method, path, status and time, and nothing secret" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        provide { BusyAndQuick } {
+            provide { bloody.App("Busy", "0.1.0") } {
+                provide { bloody.AccessLog } {
+                    let _ = http.call(
+                        .Get,
+                        "/quick?token=hunter2",
+                        "Authorization: Bearer hunter2\r\n",
+                        "",
+                    )
+                    let _ = http.call(.Post, "/café\u{1b}[2J", "", "hunter2")
+                    let log = std.sys.Stdio.Capture.stderr_text()?
+                    assert !log.contains("hunter2")
+                    assert !log.contains("\u{1b}")
+                    assert log.starts_with("GET /quick 200 0ms\n")
+                }
+            }
+        }
+    }
+}
+
 test "the document and its page are built once, when the app starts" {
     provide { std.sys.Stdio.Capture } {
         provide { Visits } {

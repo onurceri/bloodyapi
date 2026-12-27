@@ -1,4 +1,4 @@
-/// Runs an app: where it listens, how it stops and which web pages may call it.
+/// Runs an app: where it listens, how it stops, what it logs and which web pages may call it.
 namespace bloody
 
 priv const MAX_WORKERS: u64 = 64
@@ -171,6 +171,38 @@ priv fn reactor(
             stop.store(true, std.sync.Ordering.Release)
         },
     }
+}
+
+/// Writes a line to standard error for each request: method, path, status and time taken. No
+/// header, query or body is written. Provide it inside [[App]].
+pub layer AccessLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        let start: u64 = std.sys.Clock.now()
+        let reply = http.App.handle(mut req)
+        let ms = (std.sys.Clock.now() - start) / 1_000_000
+        let method = std.text.ascii_upper_str(std.text.show(req.method()).replace("Method.", ""))
+        std.sys.Stdio.eprintln("${method} ${printable(req.path())} ${reply.status} ${ms}ms")
+        reply
+    }
+}
+
+/// The path comes from the client. Every byte that is not visible ASCII is percent-encoded, so
+/// it cannot start a line of its own or drive a terminal.
+priv fn printable(path: [u8]) -> str {
+    let hex: [u8] = "0123456789ABCDEF"
+    let out: Vec<u8> = []
+    for i in 0..path.len() {
+        let byte = path[i]
+        if byte > 32 && byte < 127 {
+            out.push(byte)
+        } else {
+            out.push('%')
+            out.push(hex[(byte / 16).to_u64()])
+            out.push(hex[(byte % 16).to_u64()])
+        }
+    }
+    std.bytes.to_str(out.view_of()) ?? ""
 }
 
 /// Lets web pages from `origins`, separated by commas, call the app: `https://shop.example`.
