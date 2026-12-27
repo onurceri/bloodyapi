@@ -1,0 +1,60 @@
+/// The app of `examples/jobs` on PostgreSQL. The routes, the runner and Bloody's packages are
+/// the same; the database layer and the migrations differ.
+namespace postgres
+
+// --8<-- [start:migrations]
+/// Add new migrations at the end. Never change one that has run.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        bloody.auth.migration(1, .Postgres),
+        bloody.once.migration(2, .Postgres),
+        sql.Migration {
+            version: 3,
+            name: "orders",
+            up: "CREATE TABLE orders(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id), cups INTEGER NOT NULL);
+CREATE TABLE outbox(job BIGINT PRIMARY KEY, line TEXT NOT NULL)",
+        },
+        bloody.jobs.migration(4, .Postgres),
+    ]
+}
+// --8<-- [end:migrations]
+
+// --8<-- [start:main]
+/// Serves the API, or runs the jobs when `MODE` is `worker`. Both use `DATABASE`.
+pub fn main() -> u8
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Dns,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Random,
+        std.sys.TlsRoots,
+        std.sys.Signals,
+        std.sys.Stdio,
+    }
+{
+    let url: str = std.sys.Env.var("DATABASE") ?? "postgres://myapi@127.0.0.1:5432/myapi"
+    let mode: str = std.sys.Env.var("MODE") ?? ""
+    let server = try { pg.Config.from_url(url)? } catch {
+        // Not the error itself: the URL holds the password.
+        _ => { std.sys.Stdio.eprintln("jobs: DATABASE is not a Postgres URL"); return 1 },
+    }
+    try {
+        // At most 5 connections from this process. The default is 10.
+        let database = sql.pg.PoolConfig { pg: server, max_size: 5 }
+        provide { sql.pg.Open(database) } {
+            let _ = sql.migrate(migrations().view_of())?
+            if mode == "worker" {
+                provide { jobs.Mail } { bloody.jobs.work("worker") }
+            } else {
+                provide { jobs.Routes } {
+                    provide { bloody.App("jobs", "0.1.0") } { bloody.serve("jobs") }
+                }
+            }
+        }
+    } catch {
+        err => { std.sys.Stdio.eprintln("jobs: ${std.text.show(err)}"); 1 },
+    }
+}
+// --8<-- [end:main]

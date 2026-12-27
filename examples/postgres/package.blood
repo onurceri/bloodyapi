@@ -1,0 +1,39 @@
+/// `postgres`: the app of `examples/jobs` on PostgreSQL, and the tests that need a server.
+/// Blood's TLS and SCRAM are unaudited.
+Package {
+    name: "postgres"
+    entry: "postgres.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep {
+            name: "jobs",
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
+        Dep {
+            name: "bloody.jobs",
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
+        Dep {
+            name: "bloody",
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
+        Dep {
+            name: "bloody.auth",
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
+        Dep {
+            name: "bloody.once",
+            caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio],
+        }
+        Dep {
+            name: "http",
+            source: .Blood,
+            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler],
+        }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        // --8<-- [start:deps]
+        Dep { name: "sql.pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        // --8<-- [end:deps]
+    ]
+}
