@@ -2,7 +2,7 @@
 
 The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
 
-## Unreleased
+## 0.6.0 (2026-12-27)
 
 **New**
 
@@ -33,7 +33,8 @@ The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repos
 - With several servers, a sign-in with the old password could keep its session through a password
   change.
 
-To upgrade a project, write `provide { std.tasks.PoolTasks } { bloody.serve("name") }` in `main`. Open
+To upgrade a project, change the tag of every Bloody package in `package.blood` to `v0.6.0` and run
+`blood pkg lock`. Then write `provide { std.tasks.PoolTasks } { bloody.serve("name") }` in `main`. Open
 SQLite with `.{ readers: 8 }`, so that reads do not wait for writes. Your database does not change.
 
 ## 0.5.1 (2026-12-27)
