@@ -53,6 +53,9 @@ priv fn param_schema(
     if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) {
         return param_schema(s, inner, .None)?
     }
+    if std.meta.instance_item(s, ty, "std.Vec") is .Some(inner) {
+        return "{\"type\":\"array\",\"items\":${param_schema(s, inner, .None)?}}"
+    }
     field_schema(s, ty, refined, 0u64)?
 }
 

@@ -1,0 +1,25 @@
+// --8<-- [start:search]
+namespace tutorial
+
+pub type Word = str where 1 <= self.len() && self.len() <= 20
+
+@derive(bloody.Query)
+pub struct Search {
+    pub genre: Option<Genre>,
+    pub tag: Vec<Word>,
+    pub year: Option<i64>,
+}
+
+/// Search the catalog
+@derive(bloody.Route)
+pub fn get_search(_access: bloody.Public, search: Search) -> Vec<str> {
+    let found: Vec<str> = []
+    if search.genre is .Some(genre) { found.push("genre ${std.json.encode(genre)}") }
+    for tag in search.tag {
+        let word: str = tag
+        found.push("tag ${word}")
+    }
+    if search.year is .Some(year) { found.push("year ${year}") }
+    found
+}
+// --8<-- [end:search]

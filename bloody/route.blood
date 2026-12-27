@@ -128,6 +128,7 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             for f in fields {
                 let schema = param_schema(s, f.ty, f.refined)?
                 let optional = std.meta.instance_item(s, f.ty, "std.Option") is .Some(_)
+                    || std.meta.instance_item(s, f.ty, "std.Vec") is .Some(_)
                 let needed: str = if f.default is std.meta.Default.Required && !optional {
                     "true"
                 } else {

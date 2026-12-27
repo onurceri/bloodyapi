@@ -16,6 +16,9 @@ priv fn all_routes(mut call: bloody.Call) needs { sql.Db, std.sys.Clock, std.sys
         // --8<-- [start:query-route]
         Route_for_get_estimates(mut call)
         // --8<-- [end:query-route]
+        // --8<-- [start:search-route]
+        Route_for_get_search(mut call)
+        // --8<-- [end:search-route]
         // --8<-- [start:body-route]
         Route_for_post_reviews(mut call)
         // --8<-- [end:body-route]
