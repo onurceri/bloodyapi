@@ -69,6 +69,18 @@ Content-Type: application/problem+json
 {"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"shelf: expected a whole number, found four"}
 ```
 
+## A path the name cannot say
+
+A name has no `-`, and each `_` starts a new segment. State such a path, or another success
+status, on the access parameter:
+
+```rust
+--8<-- "examples/shop/document_tests.blood:stated-route"
+```
+
+This answers `POST /api/v1/order-items` with `202`. The name still gives the method. Both keys
+may be left out; see [the reference](../reference/bloody.md#route).
+
 ## Limits
 
 !!! warning "Path text is not percent-decoded"

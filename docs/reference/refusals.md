@@ -165,6 +165,111 @@ error: 1 definition(s) refused
 
 **Fix:** on these methods a struct is the query: give it `@derive(bloody.Query)`, or use `post_`, `put_` or `patch_`.
 
+### A stated path on another parameter
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(_access: bloody.Public, @bloody.Route(path: "/x") id: u64) -> u64 { id }
+```
+
+```text
+[expand] rejected derive_attr: id: `@bloody.Route(..)` goes on the access parameter; move it to the `CurrentUser` or `Public` parameter (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** move it to the access parameter.
+
+### A path without a leading `/`
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(path: "reports") _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `path: "reports"` must start with `/`, as in `/order-items` (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** start the path with `/`.
+
+### A malformed path
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(path: "/reports/") _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `/reports/` has an empty segment; write one name between each `/`, with none at the end (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** remove the extra `/`. A brace inside a segment, such as `r{id}`, is refused with `a value is a whole segment`, and other characters with ``write `...` with letters, digits and `-._~` ``.
+
+### A path value used twice
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(path: "/a/{id}/b/{id}") _access: bloody.Public, id: u64) -> u64 { id }
+```
+
+```text
+[expand] rejected derive_attr: _access: `/a/{id}/b/{id}` uses `{id}` twice; give each value its own name (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** give each value its own name and parameter.
+
+### A status that is not a success
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(status: 302) _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `status: 302` is not a success status; use 200 to 299, and fail with a `bloody.Error` for the rest (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** use 200 to 299.
+
+### `204` with a value
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(status: 204) _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `status: 204` sends no body, but `get_report` returns a value; return nothing, or use another status (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** return nothing, or choose another status.
+
+### No value with another status
+
+```rust
+@derive(bloody.Route)
+pub fn post_reports(@bloody.Route(status: 201) _access: bloody.Public) {}
+```
+
+```text
+[expand] rejected derive_attr: _access: `post_reports` returns nothing, so its status is 204 or 202; return a value to answer 201 (Route_for_post_reports) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.post_reports`
+error: 1 definition(s) refused
+```
+
+**Fix:** return a value, or use `202` or `204`.
+
 ## Once
 
 ### `Once` without a user

@@ -10,18 +10,23 @@ integrity hashes. Both are public and cannot be turned off.
 |---|---|
 | `info.title`, `info.version` | the arguments of `bloody.App` |
 | `components.schemas.Problem` | the [error answer](errors.md) |
+| `components.schemas.<name>` | each struct, enum and `Items<T>` that a route reads or answers |
 | `components.securitySchemes.session` | HTTP `bearer` |
 
-It has no `servers` field. Types are written in place; only `Problem` is shared by reference.
+It has no `servers` field.
+
+A named schema is listed once and referred to with `$ref`. Its name is the type's full name,
+such as `shop.Order`, so two types called `Order` stay apart. `bloody.Items<shop.Order>` is
+`Items_shop.Order`. Refined types and everything else are written in place.
 
 ## One operation
 
 | Field | Value |
 |---|---|
 | `operationId` | the function's name |
-| `tags` | the first path segment |
+| `tags` | the first path segment; `api` for `/api/v1/orders` |
 | `summary` | the first line of the doc comment; empty without one |
-| `description` | the rest of the doc comment, then ``Uses `sql.Db`.`` or `Touches no service.` |
+| `description` | the rest of the doc comment; empty without one |
 | `x-needs` | the services in `needs`, such as `["sql.Db"]` |
 | `parameters` | path and query values, and the `Idempotency-Key` header |
 | `requestBody` | the body struct |
