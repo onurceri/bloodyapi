@@ -290,44 +290,62 @@ pub struct Filter { pub year: u32 }
 ```
 
 ```text
-[expand] rejected derive_attr: year: `bloody.Query` reads `str`, `u64`, `bool`, `Option<str>` and `Option<u64>` (Query_for_Filter) (in mistake.blood:3:1)
+[expand] rejected derive_attr: year: `bloody.Query` reads `str`, `u64`, `i64`, `bool`, refined `str` and `u64`, enums of plain names, and `Option` or `Vec` of these (Query_for_Filter) (in mistake.blood:3:1)
   hint: from `@derive` on `tutorial.Filter`
 error: 1 definition(s) refused
 ```
 
-**Fix:** use `str`, `u64`, `bool`, `Option<str>` or `Option<u64>`.
+**Fix:** use one of those [types](bloody.md#query).
 
-### A rule on a field that is not a `u64`
+### A rule on another base
 
 ```rust
-pub type Word = str where 1 <= self.len()
+pub type Code = u32 where self <= 9
 
 @derive(bloody.Query)
-pub struct Filter { pub word: Word }
+pub struct Filter { pub code: Code }
 ```
 
 ```text
-[expand] rejected derive_attr: word: `bloody.Query` reads refined `u64` fields so far; `word` has another base (Query_for_Filter) (in mistake.blood:5:1)
+[expand] rejected derive_attr: code: `bloody.Query` reads refined `str` and `u64`; `code` has another base (Query_for_Filter) (in mistake.blood:5:1)
   hint: from `@derive` on `tutorial.Filter`
 error: 1 definition(s) refused
 ```
 
-**Fix:** use a refined `u64`, or check the text in the handler.
+**Fix:** use a refined `u64` or `str`, or check the value in the handler.
 
-### An `Option` of another type
+### An enum that carries values
 
 ```rust
-@derive(Copy, bloody.Query)
-pub struct Filter { pub open: Option<bool> }
+@derive(std.Json)
+pub enum Range { All, Since { year: u64 } }
+
+@derive(bloody.Query)
+pub struct Filter { pub range: Range }
 ```
 
 ```text
-[expand] rejected derive_attr: open: an optional query value is `Option<str>` or `Option<u64>` (Query_for_Filter) (in mistake.blood:3:1)
+[expand] rejected derive_attr: range: `range` is an enum whose `Since` carries values; a query enum has plain names only (Query_for_Filter) (in mistake.blood:6:1)
   hint: from `@derive` on `tutorial.Filter`
 error: 1 definition(s) refused
 ```
 
-**Fix:** use `Option<str>` or `Option<u64>`.
+**Fix:** use an enum of plain names, and a second field for the value.
+
+### A list with a default
+
+```rust
+@derive(bloody.Query)
+pub struct Filter { pub tag: Vec<str> = [] }
+```
+
+```text
+[expand] rejected derive_attr: tag: `tag` is empty when no value is given; leave out its default (Query_for_Filter) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.Filter`
+error: 1 definition(s) refused
+```
+
+**Fix:** remove the default.
 
 ### A default that is not a literal
 

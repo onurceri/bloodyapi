@@ -71,17 +71,16 @@ Content-Type: application/problem+json
 
 ## Limits
 
-!!! warning "Path text is not percent-decoded"
-    A `str` from the path arrives as the client wrote it. Query values are decoded; path values
-    are not.
+A `str` from the path arrives percent-decoded: `%2F` is a `/` inside the value, and `+` stays
+`+`.
 
-    ```sh
-    curl http://127.0.0.1:8080/greetings/a%20b
-    ```
+```sh
+curl http://127.0.0.1:8080/greetings/caf%C3%A9
+```
 
-    ```json
-    "hello, a%20b"
-    ```
+```json
+"hello, café"
+```
 
 - A `u64` from the path stops at 9223372036854775807, the largest number a database stores.
 - A path value cannot have another type, such as `u32` or a `str` with a rule.

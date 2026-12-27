@@ -41,7 +41,7 @@ Content-Type: application/json
 `note` and `spoiler` were left out. An `Option` field or a field with a default may be; every
 other field is required.
 
-A body that does not fit is refused with the field's name:
+A body that does not fit is refused with the field's name, in `detail` and on its own in `field`:
 
 ```sh
 curl -X POST http://127.0.0.1:8080/reviews -d '{"title":"Dune","stars":9,"genre":"Fiction"}'
@@ -52,10 +52,10 @@ curl -X POST http://127.0.0.1:8080/reviews -d '{"title":"Dune",'
 ```
 
 ```json
-{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"stars: expected Stars (1 <= self && self <= 5)"}
-{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"title: expected Title"}
-{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"genre: expected Genre"}
-{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"title: expected Title"}
+{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"stars: expected Stars (1 <= self && self <= 5)","field":"stars"}
+{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"title: expected Title","field":"title"}
+{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"genre: expected Genre","field":"genre"}
+{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"title: expected Title","field":"title"}
 {"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"body: expected str at byte 16"}
 ```
 

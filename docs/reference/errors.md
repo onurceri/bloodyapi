@@ -6,6 +6,13 @@ Error answers from Bloody have the content type `application/problem+json`:
 {"title":"Not Found","status":404,"code":"not_found","detail":"no such endpoint"}
 ```
 
+When one input is at fault, the answer also has `field`: the name of the body field, the query
+key or the path value, or `Idempotency-Key`. Otherwise the member is left out.
+
+```json
+{"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"q: expected a value, found nothing","field":"q"}
+```
+
 ## From `bloody`
 
 | Status | `code` | `detail` | When |
@@ -26,6 +33,8 @@ A `GET` route also answers `HEAD`.
 | a body field | `name: expected Type`, with the rule when Blood gives its text |
 | a body that is not the JSON expected | `body: expected a JSON value at byte 0` |
 | a path or query value | `size: expected PageSize (1 <= self && self <= 100), found 500` |
+| an enum in the query | ``sort: expected one of `newest`, `oldest`, found new`` |
+| a path or query value that is not UTF-8 | `name: expected percent-encoded UTF-8, found malformed text` |
 | a missing query value | `q: expected a value, found nothing` |
 | a `Once` key | `Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make` |
 
@@ -56,7 +65,7 @@ the connection.
 
 | Status | When |
 |---|---|
-| 400 | the request is not valid HTTP |
+| 400 | the request is not valid HTTP, or has a malformed escape such as `%zz` |
 | 413 | the body is over 1 MiB |
 | 414 | the address is too long |
 | 431 | the request headers are too large |

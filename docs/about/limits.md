@@ -25,9 +25,10 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 
 ## Inputs and answers
 
-- A `str` in the path is not percent-decoded.
-- A path value is `str`, `u64` or a refined `u64`. Query fields are few in
-  [type](../reference/bloody.md#query).
+- A path value is `str`, `u64` or a refined `u64`. Query fields are flat: see their
+  [types](../reference/bloody.md#query). A query field that is an
+  enum or a `str` with a rule takes no default.
+- Only the first bad input is reported.
 - A handler cannot read other request headers, set response headers or choose another success
   status. A [layer](../how-to/http-routes.md) can change answers from outside.
 - Bodies and answers are JSON. There are no forms or file uploads.
