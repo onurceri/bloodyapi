@@ -68,7 +68,7 @@ priv fn audit(files: Vec<Source>) -> Vec<Finding> {
             )
         }
         let signed_in = h.signature.contains("bloody.CurrentUser")
-        if h.name.starts_with("post_")
+        if (h.name == "post" || h.name.starts_with("post_"))
             && signed_in
             && !h.signature.contains("bloody.Once")
             && !h.excused {
@@ -109,6 +109,7 @@ priv fn find_handlers(f: Source, mut out: Vec<Handler>) {
         let text: str = ""
         for k in start..end + 1 { text.push(f.lines[k]); text.push("\n") }
         let name = text.split("fn ")[1].split("(")[0].trim()
+        text = without_attribute(text)
         let signature = text.split(")")[0].clone()
         let body: str = text[signature.len()..text.len()].clone()
         let excused = false
@@ -119,6 +120,17 @@ priv fn find_handlers(f: Source, mut out: Vec<Handler>) {
         }
         out.push(Handler { name, file: f.file.clone(), line: start + 1, signature, body, excused })
     }
+}
+
+/// The handler without its `@bloody.Route(..)`, whose `)` would end the parameter list early.
+priv fn without_attribute(text: str) -> str {
+    let parts = text.split("@bloody.Route(")
+    let out: str = parts[0].clone()
+    for i in 1..parts.len() {
+        let end = parts[i].split(")")[0].len() + 1
+        out.push(parts[i][end..parts[i].len()])
+    }
+    out
 }
 
 /// Whether a handler ends on this line. `} {` ends a list of effects, and the body follows.
