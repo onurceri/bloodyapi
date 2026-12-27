@@ -1,6 +1,6 @@
 # `bloody.jobs`
 
-Optional. Background jobs kept in your SQLite database and run by a worker process. Since
+Optional. Background jobs kept in your SQL database and run by a worker process. Since
 0.5.0. See [the how-to](../how-to/jobs.md). Source:
 [`jobs/jobs.blood`](https://github.com/onurceri/bloodyapi/blob/main/jobs/jobs.blood).
 
@@ -9,10 +9,10 @@ Delivery is **at least once**: a job can run more than once.
 ## `migration`
 
 ```rust
-pub fn migration(version: i64) -> sql.Migration
+pub fn migration(version: i64, dialect: sql.Dialect = .Sqlite) -> sql.Migration
 ```
 
-Creates the table `bloody_jobs`.
+Creates the table `bloody_jobs`. For [Postgres](../how-to/postgres.md), pass `.Postgres`.
 
 ## `enqueue` and `enqueue_in`
 

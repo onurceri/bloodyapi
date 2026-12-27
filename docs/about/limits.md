@@ -13,7 +13,8 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 - A body is at most 1 MiB.
 - There are no limits by client address, because Blood does not give handlers that address.
 - The server writes no request log.
-- Run one server for one database.
+- With SQLite, run one server for one database. [Postgres](../how-to/postgres.md) allows several,
+  through Blood's unaudited driver.
 
 ## Accounts
 
@@ -46,8 +47,8 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 ## Jobs
 
 - [`bloody.jobs`](../reference/jobs.md) runs a job at least once, not exactly once. A job must
-  finish within 5 minutes, and after a crash it waits up to 5 minutes. A slow transaction inside a
-  job stalls the API.
+  finish within 5 minutes, and after a crash it waits up to 5 minutes. With SQLite, a slow
+  transaction inside a job stalls the API.
 
 ## The check command
 

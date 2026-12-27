@@ -7,10 +7,10 @@ database. Source:
 ## `migration`
 
 ```rust
-pub fn migration(version: i64) -> sql.Migration
+pub fn migration(version: i64, dialect: sql.Dialect = .Sqlite) -> sql.Migration
 ```
 
-Creates the table `replies`.
+Creates the table `replies`. For [Postgres](../how-to/postgres.md), pass `.Postgres`.
 
 ## `transact`
 
@@ -53,5 +53,9 @@ the list of routes that `visit` goes through.
 
 "The same request" means the same method, path, query and body bytes. Keys belong to one user
 and count across all endpoints. Spaces around the key are removed.
+
+A request that arrives while another with its key is still running waits for it, also when the two
+reach different server processes. It then reads the kept answer, or does the work if the first one
+failed.
 
 Only answers below `400` are kept. A replay is sent with `Content-Type: application/json`.

@@ -83,7 +83,8 @@ When two processes start together and the database is new, or has a migration to
 can stop with `Error.Busy` or `Error.UniqueViolation`. Start it again. A supervisor does this for
 you.
 
-More than one worker may run. Each job is taken by one of them.
+More than one worker may run. Each job is taken by one of them. With [Postgres](postgres.md) they
+can run on several machines.
 
 ## Keep jobs short, and their transactions shorter
 
