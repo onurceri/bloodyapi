@@ -99,4 +99,16 @@ curl 'http://127.0.0.1:8080/search?genre=Poetry'
 A field can be `str`, `u64`, `i64`, `bool`, a `str` or `u64` with a rule, or an enum of plain
 names that derives `std.Json`; or an `Option` or a `Vec` of one of these.
 
+## Headers
+
+A parameter marked with a header's name is read from that header:
+
+```rust
+--8<-- "examples/shop/document_tests.blood:header"
+```
+
+A `str` must be there, or the answer is `422`. An `Option<str>` may be left out. The session token
+and `Idempotency-Key` need no parameter of this kind: `bloody.CurrentUser` and `bloody.Once` read
+them.
+
 Next: [request bodies](request-bodies.md).

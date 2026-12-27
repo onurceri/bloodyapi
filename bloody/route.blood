@@ -16,14 +16,15 @@ pub fn CurrentUser.id(u: CurrentUser) -> u64 { u.id }
 @derive(Copy, Eq, Show)
 pub struct Public {}
 
-/// What `@bloody.Route(..)` may set, on the access parameter only. Left out, the path comes from
-/// the function's name and the status from its method and return type.
-pub struct RouteAttrs { pub path: str = "", pub status: u16 = 0 }
+/// What `@bloody.Route(..)` may set. `path` and `status` go on the access parameter; left out, the
+/// path comes from the function's name and the status from its method and return type. `header`
+/// goes on a parameter that is read from that request header.
+pub struct RouteAttrs { pub path: str = "", pub status: u16 = 0, pub header: str = "" }
 
 /// Derive on a handler named `<method>_<segments>`: `post_orders`, `get_orders_by_id`.
 @deriver(derive_route, attrs: RouteAttrs, uses: [
     Call, http.Answered, http.Response,
-    listing, list, turn, answer, current_user, anyone, body_of, query_of, path_text, path_number, path_refined,
+    listing, list, turn, answer, current_user, anyone, body_of, query_of, path_text, path_number, path_refined, header_text, header_option,
     created, ok, no_content, http.Response.json, http.Response.empty, error_table, error_at, failed, unavailable, begin_once, answer_once, Once,
 ])
 pub trait Route {
@@ -55,10 +56,20 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     for p in sig.params {
         if p.attrs.len() == 0 { continue }
         let ty_path = named_path(s, p.ty)
-        if ty_path != "bloody.CurrentUser" && ty_path != "bloody.Public" {
+        let on_access = ty_path == "bloody.CurrentUser" || ty_path == "bloody.Public"
+        if std.meta.has_attr(p.attrs, "header")? {
+            if on_access || p.attrs.len() > 1 {
+                fail refuse(
+                    p.name,
+                    "`header` goes alone, on a `str` or `Option<str>` parameter of its own",
+                )
+            }
+            continue
+        }
+        if !on_access {
             fail refuse(
                 p.name,
-                "`@bloody.Route(..)` goes on the access parameter; move it to the `CurrentUser` or `Public` parameter",
+                "`path` and `status` go on the access parameter; move them to the `CurrentUser` or `Public` parameter",
             )
         }
         if std.meta.has_attr(p.attrs, "path")? {
@@ -138,6 +149,34 @@ priv fn route_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
                 "{\"name\":\"Idempotency-Key\",\"in\":\"header\",\"required\":true,\"schema\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":255}}",
             )
             args.push(std.meta.read_arg(std.meta.local(mut b, "bloody_once")))
+            continue
+        }
+        if std.meta.has_attr(p.attrs, "header")? {
+            let header = std.meta.attr_str(p.attrs, "header", "")?
+            if header == "" || !only(header, "-_") {
+                fail refuse(p.name, "`header: \"${header}\"` is not a header name, such as `X-Source`")
+            }
+            let optional = if std.meta.instance_item(s, p.ty, "std.Option") is .Some(inner) {
+                std.meta.is_str(s, inner)
+            } else {
+                false
+            }
+            if !optional && !std.meta.is_str(s, p.ty) {
+                fail refuse(p.name, "a header value is `str` or `Option<str>`")
+            }
+            let needed: str = if optional { "false" } else { "true" }
+            params.push(
+                "{\"name\":${json_str(header)},\"in\":\"header\",\"required\":${needed},\"schema\":{\"type\":\"string\"}}",
+            )
+            let read = std.meta.declared_use(s, if optional {
+                "bloody.header_option"
+            } else {
+                "bloody.header_text"
+            })?
+            let name = std.meta.str_lit(mut b, header)
+            let value = quote { $read($call, $name) }
+            if !optional { value = quote { $value? } }
+            args.push(input(mut b, mut inputs, p, value))
             continue
         }
         let key = std.meta.str_lit(mut b, p.name)

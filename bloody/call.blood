@@ -168,6 +168,19 @@ pub fn query_of<T: Query>(call: Call) -> T fails { http.Answered } {
     }
 }
 
+/// A request header that must be there.
+pub fn header_text(call: Call, name: str) -> str fails { http.Answered } {
+    if header_option(call, name) is .Some(text) { return text }
+    fail http.Answered { answer: bad_input(name, "a header", "nothing") }
+}
+
+/// A request header, trimmed. The first counts when it comes twice, and one that is not UTF-8
+/// counts as left out.
+pub fn header_option(call: Call, name: str) -> Option<str> {
+    if call.request is .Some(req) && req.header(name) is .Some(text) { return .Some(text.clone()) }
+    .None
+}
+
 /// A `{name}` of the path, percent-decoded once. `+` stays `+`.
 pub fn path_text(call: Call, slot: u64, name: str) -> str fails { http.Answered } {
     if call.request is .Some(req) && req.param(slot) is .Some(raw) {

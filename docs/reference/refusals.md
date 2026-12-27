@@ -173,12 +173,12 @@ pub fn get_report(_access: bloody.Public, @bloody.Route(path: "/x") id: u64) -> 
 ```
 
 ```text
-[expand] rejected derive_attr: id: `@bloody.Route(..)` goes on the access parameter; move it to the `CurrentUser` or `Public` parameter (Route_for_get_report) (in mistake.blood:3:1)
+[expand] rejected derive_attr: id: `path` and `status` go on the access parameter; move them to the `CurrentUser` or `Public` parameter (Route_for_get_report) (in mistake.blood:3:1)
   hint: from `@derive` on `tutorial.get_report`
 error: 1 definition(s) refused
 ```
 
-**Fix:** move it to the access parameter.
+**Fix:** move them to the access parameter. Only `header` goes on another one.
 
 ### A path without a leading `/`
 

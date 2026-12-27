@@ -32,7 +32,7 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
   [types](../reference/bloody.md#query). An enum or a `str` with a rule takes no default there.
 - A path with an encoded slash, `%2F`, matches no route.
 - Only the first bad input is reported.
-- A handler cannot read other request headers or set response headers. A
+- A header is read as `str`, with no rule. A handler cannot set response headers. A
   [layer](../how-to/http-routes.md) can change answers from outside.
 - Bodies and answers are JSON. There are no forms or file uploads.
 - Refusals by Blood's server, such as for malformed HTTP, are plain text without a `code`.

@@ -40,6 +40,7 @@ the key, then the handler.
 | Parameter | Read from | Types |
 |---|---|---|
 | named as a `{value}` of the path | the path | `str`, `u64`, a refined `u64` |
+| marked `@bloody.Route(header: "X-Source")` | that request header | `str`, or `Option<str>` when it may be left out |
 | a struct with [`Query`](#query), on `GET` and `DELETE` | the query | see below |
 | a struct with `std.Json`, on `POST`, `PUT` and `PATCH` | the body | any JSON type; at most one |
 
@@ -303,6 +304,7 @@ The derives write calls to these public items. You do not call them in a normal 
 | `anyone()`, `current_user(mut call)` | make `Public` and `CurrentUser` |
 | `body_of<T>(call)`, `query_of<T>(call)` | read a body or a query |
 | `path_text(call, slot, name)`, `path_number(call, slot, name)` | read and decode a path value |
+| `header_text(call, name)`, `header_option(call, name)` | read a request header |
 | `path_refined(name, expected, found)` | refuse a path value that breaks its rule |
 | `query_text`, `query_all`, `query_has` | a key's first value, all its values, its presence |
 | `parse_number`, `parse_signed`, `parse_bool`, `parse_enum` | read one query value |

@@ -219,3 +219,41 @@ test "named types are listed once and referred to" {
         }
     }
 }
+
+// --8<-- [start:header]
+/// Where a visit comes from
+@derive(bloody.Route)
+fn get_visits(
+    _access: bloody.Public,
+    @bloody.Route(header: "X-Source") source: str,
+    @bloody.Route(header: "Accept-Language") language: Option<str>,
+) -> str {
+    "${source}, ${language ?? "any language"}"
+}
+// --8<-- [end:header]
+
+layer Visited: bloody.Api {
+    fn routes(mut call: bloody.Call) { Route_for_get_visits(mut call) }
+}
+
+test "a handler reads request headers, and a missing one is named" {
+    provide { std.sys.Stdio.Capture } {
+        provide { Visited } {
+            provide { bloody.App("Visits", "0.1.0") } {
+                let both = http.call(.Get, "/visits", "x-source: mail\r\nAccept-Language: tr\r\n", "")
+                assert both.status == 200 && text(both) == "\"mail, tr\""
+                let one = http.call(.Get, "/visits", "X-Source: mail\r\n", "")
+                assert text(one) == "\"mail, any language\""
+                let none = http.call(.Get, "/visits", "", "")
+                assert none.status == 422
+                assert text(none).contains("X-Source: expected a header, found nothing")
+                assert text(none).contains("\"field\":\"X-Source\"")
+                let document = text(http.call(.Get, "/openapi.json", "", ""))
+                assert document.contains(
+                    "{\"name\":\"X-Source\",\"in\":\"header\",\"required\":true,\"schema\":{\"type\":\"string\"}}",
+                )
+                assert document.contains("\"name\":\"Accept-Language\",\"in\":\"header\",\"required\":false")
+            }
+        }
+    }
+}

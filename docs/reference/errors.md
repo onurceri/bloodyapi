@@ -35,6 +35,7 @@ A `GET` route also answers `HEAD`.
 | a path or query value | `size: expected PageSize (1 <= self && self <= 100), found 500` |
 | an enum in the query | ``sort: expected one of `newest`, `oldest`, found new`` |
 | a path or query value that is not UTF-8 | `name: expected percent-encoded UTF-8, found malformed text` |
+| a missing header | `X-Source: expected a header, found nothing` |
 | a missing query value | `q: expected a value, found nothing` |
 | a `Once` key | `Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make` |
 
