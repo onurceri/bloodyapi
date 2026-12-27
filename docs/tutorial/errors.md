@@ -52,6 +52,9 @@ Content-Type: application/problem+json
 This format is [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details with a `code`
 field. Clients should read `code`, not `detail`.
 
+When one input is at fault, such an answer of Bloody's own also has a `field`; see
+[the errors page](../reference/errors.md).
+
 You write no error handler. The status must be from 400 to 599. A handler may fail with several
 enums, and the API document lists them all.
 

@@ -29,3 +29,231 @@ test "a tab is escaped, and an either-or rule claims no bounds" {
         }
     }
 }
+
+@derive(std.Json)
+struct Note { text: str }
+
+// --8<-- [start:stated-route]
+/// A path and a status the name cannot say.
+@derive(bloody.Route)
+fn post_order_items(
+    @bloody.Route(path: "/api/v1/order-items", status: 202) _access: bloody.Public,
+    move input: Note,
+) -> Note { input }
+// --8<-- [end:stated-route]
+
+@derive(bloody.Route)
+fn delete(
+    @bloody.Route(path: "/order-items/{id}", status: 202) _access: bloody.Public,
+    id: u64,
+) {
+    let _ = id
+}
+
+@derive(bloody.Route)
+fn post_exports(
+    @bloody.Route(status: 202) user: bloody.CurrentUser,
+    _once: bloody.Once,
+    move input: Note,
+) -> Note {
+    let _ = user
+    input
+}
+
+layer Stated: bloody.Api needs { sql.Db, std.sys.Clock, std.sys.Random } {
+    fn routes(mut call: bloody.Call) {
+        provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+            bloody.auth.routes(mut call)
+            Route_for_post_order_items(mut call)
+            Route_for_delete(mut call)
+            Route_for_post_exports(mut call)
+            bloody.once.transact(mut call, |tx, mut again| {
+                provide { sql.InTx(tx) } {
+                    provide { bloody.auth.SqlSessions, bloody.once.SqlReplies } {
+                        bloody.auth.routes(mut again)
+                        Route_for_post_order_items(mut again)
+                        Route_for_delete(mut again)
+                        Route_for_post_exports(mut again)
+                    }
+                }
+            })
+        }
+    }
+}
+
+test "a handler states its path and status" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        provide { Stated } {
+            provide { bloody.App("Stated", "0.1.0") } {
+                let made = http.call(.Post, "/api/v1/order-items", "", "{\"text\":\"a\"}")
+                assert made.status == 202 && text(made) == "{\"text\":\"a\"}"
+                assert http.call(.Post, "/order/items", "", "{\"text\":\"a\"}").status == 404
+                let gone = http.call(.Delete, "/order-items/7", "", "")
+                assert gone.status == 202 && text(gone) == ""
+                let user = "{\"email\":\"ada@example.com\",\"password\":\"correct horse\"}"
+                let body = text(http.call(.Post, "/users", "", user))
+                let token: str = body.split("\"token\":\"")[1].split("\"")[0].clone()
+                let headers = "Authorization: Bearer ${token}\r\nIdempotency-Key: k\r\n"
+                let first = http.call(.Post, "/exports", headers, "{\"text\":\"b\"}")
+                let again = http.call(.Post, "/exports", headers, "{\"text\":\"b\"}")
+                assert first.status == 202 && again.status == 202 && text(again) == text(first)
+                assert again.header("Idempotency-Replayed") is .Some(_)
+                let document = text(http.call(.Get, "/openapi.json", "", ""))
+                assert document.contains("\"/api/v1/order-items\":{\"post\":")
+                assert document.contains("\"/order-items/{id}\":{\"delete\":")
+                assert document.contains("\"202\":{\"description\":\"Success\"")
+                assert !document.contains("Uses `") && !document.contains("Touches no service")
+            }
+        }
+    }
+}
+
+layer Anyone: bloody.Sessions {
+    fn user_of(token: str) -> Option<u64> fails { bloody.Unavailable } { .Some(1) }
+}
+
+/// Fails on any use, so an answer other than `500` shows that no key was looked up.
+layer NoReplies: bloody.Replies {
+    fn find(user: u64, key: str) -> Option<bloody.Kept> fails { bloody.Unavailable } {
+        fail bloody.Unavailable { reason: "looked up" }
+    }
+    fn keep(user: u64, key: str, reply: bloody.Kept) fails { bloody.Unavailable } {
+        fail bloody.Unavailable { reason: "kept" }
+    }
+}
+
+/// Never opens a transaction, so a request that asks for one answers `500`.
+layer NoTransaction: bloody.Api {
+    fn routes(mut call: bloody.Call) {
+        provide { Anyone, NoReplies } { Route_for_post_exports(mut call) }
+    }
+}
+
+test "a bad body is refused before a key is claimed" {
+    provide { std.sys.Stdio.Capture } {
+        provide { NoTransaction } {
+            provide { bloody.App("Exports", "0.1.0") } {
+                let headers: str = "Authorization: Bearer t\r\nIdempotency-Key: k\r\n"
+                assert http.call(.Post, "/exports", headers, "{}").status == 422
+                assert http.call(.Post, "/exports", headers, "{\"text\":\"a\"}").status == 500
+            }
+        }
+    }
+}
+
+@derive(bloody.Route)
+fn get_order_items(@bloody.Route(path: "/api/v1/order-items") _access: bloody.Public) -> u64 { 1 }
+
+@derive(bloody.Route)
+fn post_twice(
+    @bloody.Route(path: "/api/v1/order-items") _access: bloody.Public,
+) -> u64 { 2 }
+
+layer Twice: bloody.Api {
+    fn routes(mut call: bloody.Call) {
+        Route_for_get_order_items(mut call)
+        Route_for_post_twice(mut call)
+        Route_for_get_order_items(mut call)
+    }
+}
+
+test "one method and path served twice is a conflict" {
+    provide { std.sys.Stdio.Capture } {
+        provide { Twice } {
+            provide { bloody.App("Twice", "0.1.0") } {
+                let r = http.call(.Get, "/api/v1/order-items", "", "")
+                assert r.status == 500 && text(r).contains("Duplicate")
+            }
+        }
+    }
+}
+
+@derive(Copy, std.Json)
+enum Shade { Light, Dark }
+
+/// Shares its short name with `bloody.Problem`.
+@derive(Copy, std.Json)
+struct Problem { shade: Shade }
+
+@derive(bloody.Route)
+fn get_mine(_access: bloody.Public) -> Problem { Problem { shade: .Light } }
+
+@derive(bloody.Route)
+fn get_theirs(_access: bloody.Public) -> bloody.Problem {
+    bloody.Problem { title: "t", status: 200, code: "c", detail: "d" }
+}
+
+@derive(bloody.Route)
+fn get_pages(_access: bloody.Public) -> bloody.Items<Problem> {
+    bloody.Items { items: [], next: .None }
+}
+
+layer Named: bloody.Api {
+    fn routes(mut call: bloody.Call) {
+        Route_for_get_mine(mut call)
+        Route_for_get_theirs(mut call)
+        Route_for_get_pages(mut call)
+    }
+}
+
+fn ref(name: str) -> str { "{\"$$ref\":\"#/components/schemas/${name}\"}" }
+
+test "named types are listed once and referred to" {
+    provide { std.sys.Stdio.Capture } {
+        provide { Named } {
+            provide { bloody.App("Named", "0.1.0") } {
+                let document = text(http.call(.Get, "/openapi.json", "", ""))
+                for name in ["shop.Problem", "bloody.Problem", "Items_shop.Problem"] {
+                    assert document.contains("\"schema\":${ref(name)}")
+                }
+                assert document.contains("\"shade\":${ref("shop.Shade")}")
+                assert document.contains("\"items\":{\"type\":\"array\",\"items\":${ref("shop.Problem")}}")
+                assert document.split("\"shop.Shade\":{\"type\":\"string\",\"enum\":[\"Light\",\"Dark\"]}").len() == 2
+                assert document.split("\"shop.Problem\":{").len() == 2
+            }
+        }
+    }
+}
+
+// --8<-- [start:header]
+/// Where a visit comes from
+@derive(bloody.Route)
+fn get_visits(
+    _access: bloody.Public,
+    @bloody.Route(header: "X-Source") source: str,
+    @bloody.Route(header: "Accept-Language") language: Option<str>,
+) -> str {
+    "${source}, ${language ?? "any language"}"
+}
+// --8<-- [end:header]
+
+layer Visited: bloody.Api {
+    fn routes(mut call: bloody.Call) { Route_for_get_visits(mut call) }
+}
+
+test "a handler reads request headers, and a missing one is named" {
+    provide { std.sys.Stdio.Capture } {
+        provide { Visited } {
+            provide { bloody.App("Visits", "0.1.0") } {
+                let both = http.call(.Get, "/visits", "x-source: mail\r\nAccept-Language: tr\r\n", "")
+                assert both.status == 200 && text(both) == "\"mail, tr\""
+                let one = http.call(.Get, "/visits", "X-Source: mail\r\n", "")
+                assert text(one) == "\"mail, any language\""
+                let none = http.call(.Get, "/visits", "", "")
+                assert none.status == 422
+                assert text(none).contains("X-Source: expected a header, found nothing")
+                assert text(none).contains("\"field\":\"X-Source\"")
+                let document = text(http.call(.Get, "/openapi.json", "", ""))
+                assert document.contains(
+                    "{\"name\":\"X-Source\",\"in\":\"header\",\"required\":true,\"schema\":{\"type\":\"string\"}}",
+                )
+                assert document.contains("\"name\":\"Accept-Language\",\"in\":\"header\",\"required\":false")
+            }
+        }
+    }
+}

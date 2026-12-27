@@ -1,0 +1,464 @@
+/// Against a real PostgreSQL 16 or later, and only when `BLOODY_PG_URL` names one, such as
+/// `postgres://bloody@127.0.0.1:5432/bloody`. Each test makes a database of its own and drops it.
+///
+/// Each race is made certain: a transaction of the test holds a row or a table, both requests
+/// are let in until they wait for it, and then it ends.
+namespace postgres
+
+/// Makes an empty database for one test. `None` without a server.
+priv fn create_database() -> Option<pg.Config>
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Dns,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Random,
+        std.sys.TlsRoots,
+    }
+    fails { sql.Error, pg.Error, std.os.Errno }
+{
+    let url: str = std.sys.Env.var("BLOODY_PG_URL") ?? ""
+    if url == "" { return .None }
+    let server = pg.Config.from_url(url)?
+    let name = "bloody_test_${std.enc.hex_str(std.sys.Random.bytes(8)?.view_of())}"
+    provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(server)) } {
+        sql.exec_script("CREATE DATABASE $name")?
+    }
+    let config = server.clone()
+    config.database = name
+    .Some(config)
+}
+
+/// Drops it again, through the database that the URL names.
+priv fn drop_database(config: pg.Config)
+    needs {
+        std.sys.Env,
+        std.sys.Net,
+        std.sys.Dns,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Random,
+        std.sys.TlsRoots,
+        std.sys.Stdio,
+    }
+{
+    try {
+        let server = pg.Config.from_url(std.sys.Env.var("BLOODY_PG_URL") ?? "")?
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(server)) } {
+            sql.exec_script("DROP DATABASE ${config.database} WITH (FORCE)")?
+        }
+    } catch {
+        _ => std.sys.Stdio.eprintln("drop_database: left ${config.database} behind"),
+    }
+}
+
+@derive(Copy, sql.Row)
+priv struct Total { n: u64 }
+
+priv fn count(from: str) -> u64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) AS n FROM ${sql.unsafe_raw(from)}".query_one<Total>()?.n
+}
+
+/// Waits until `waiters` connections to this database wait for a lock, or 10 seconds, and then
+/// ends the transaction `hold`. It cannot fail, so no forked request is left behind.
+priv fn end_when_blocked(
+    hold: u64,
+    waiters: u64,
+    commit: bool = true,
+) needs { sql.Db, std.sys.Stdio, std.tasks.Tasks } {
+    try {
+        for _ in 0u64..500 {
+            let waiting = count(
+                "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )?
+            if waiting >= waiters { break () }
+            try { std.tasks.sleep(std.time.millis(20))? } catch { std.tasks.Cancelled => break () }
+        }
+        if commit { sql.Db.commit(hold)? } else { sql.Db.rollback(hold)? }
+    } catch {
+        err => std.sys.Stdio.eprintln("end_when_blocked: ${std.text.show(err)}"),
+    }
+}
+
+/// An answer: its status, its body and whether it was a replay.
+priv struct Answer { status: u16, body: str, replayed: bool }
+
+/// One request to the whole app.
+priv fn ask(
+    method: http.Method,
+    target: str,
+    body: str,
+    token: str = "",
+    key: str = "",
+) -> Answer needs { http.App } {
+    let headers: str = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    if key != "" { headers.push("Idempotency-Key: ${key}\r\n") }
+    let made = http.call(method, target, headers, body)
+    let text: str = std.bytes.to_str(made.body.as_bytes()) ?? ""
+    Answer {
+        status: made.status,
+        body: text,
+        replayed: made.header("Idempotency-Replayed") is .Some(_),
+    }
+}
+
+priv const ADA: str = "{\"email\":\"ada@example.com\",\"password\":\"correct horse\"}"
+
+priv fn token_of(body: str) -> str {
+    let parts = body.split("\"token\":\"")
+    if parts.len() == 2 { parts[1].split("\"")[0].clone() } else { "" }
+}
+
+@tag("postgres")
+test "accounts, an order kept by its key and its jobs, on Postgres" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                let made = ask(.Post, "/users", ADA)
+                assert made.status == 201
+                assert ask(.Post, "/users", ADA).status == 409
+                assert ask(.Post, "/sessions", ADA).status == 201
+                let changed = ask(
+                    .Put,
+                    "/password",
+                    "{\"current_password\":\"correct horse\",\"new_password\":\"battery staple\"}",
+                    token_of(made.body),
+                )
+                assert changed.status == 200
+                let token = token_of(changed.body)
+                assert ask(.Post, "/sessions", ADA).status == 401
+                assert ask(.Post, "/orders", "{\"cups\":2}", token_of(made.body), "a").status == 401
+
+                let first = ask(.Post, "/orders", "{\"cups\":2}", token, "a")
+                assert first.status == 201 && !first.replayed
+                let again = ask(.Post, "/orders", "{\"cups\":2}", token, "a")
+                assert again.status == 201 && again.replayed && again.body == first.body
+                assert ask(.Post, "/orders", "{\"cups\":3}", token, "a").status == 422
+
+                // A kept answer lasts a day. After it the key is new again.
+                let _ = sql"UPDATE replies SET created_at = 0".exec()?
+                let later = ask(.Post, "/orders", "{\"cups\":2}", token, "a")
+                assert later.status == 201 && !later.replayed
+
+                provide { jobs.Mail } {
+                    // Two receipts; the reminders are due tomorrow.
+                    assert bloody.jobs.run_next()?
+                    assert bloody.jobs.run_next()?
+                    assert !bloody.jobs.run_next()?
+                }
+                assert count("outbox")? == 2
+                assert count("bloody_jobs")? == 2
+
+                sql.tx_write(|mut tx: sql.Tx| {
+                    bloody.jobs.enqueue(tx, "nobody", 1u64)?
+                })?
+                provide { jobs.Mail } { assert bloody.jobs.run_next()? }
+                assert count("bloody_jobs WHERE attempts = 1 AND error = 'no job has this name'")? == 1
+
+                assert ask(.Delete, "/sessions", "", token).status == 204
+                assert count("sessions")? == 0
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "two requests with one key at once: the work is done once, and both read one answer" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                let token = token_of(ask(.Post, "/users", ADA).body)
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } { let _ = sql"LOCK TABLE orders IN EXCLUSIVE MODE".exec()? }
+                scope {
+                    let a = fork { ask(.Post, "/orders", "{\"cups\":2}", token, "a") }
+                    let b = fork { ask(.Post, "/orders", "{\"cups\":2}", token, "a") }
+                    end_when_blocked(hold, 2)
+                    let one = std.tasks.Task.join_ok(move a)
+                    let two = std.tasks.Task.join_ok(move b)
+                    assert one.status == 201
+                    assert two.status == 201
+                    assert one.replayed != two.replayed
+                    assert one.body == two.body
+                }
+                assert count("orders")? == 1
+                assert count("bloody_jobs")? == 2
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "a request waiting for a key takes it when the first one rolls back" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                let token = token_of(ask(.Post, "/users", ADA).body)
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } {
+                    let _ = sql"INSERT INTO replies(user_id, idempotency_key, request, status, body, created_at) VALUES(1, 'a', '', 0, '', 0)".exec()?
+                }
+                scope {
+                    let a = fork { ask(.Post, "/orders", "{\"cups\":2}", token, "a") }
+                    end_when_blocked(hold, 1, false)
+                    let one = std.tasks.Task.join_ok(move a)
+                    assert one.status == 201
+                    assert !one.replayed
+                }
+                assert count("orders")? == 1
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "two sign-ups with one email at once: one account" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } {
+                    let _ = sql"INSERT INTO users(email, salt, password_hash) VALUES('ada@example.com', '', '')".exec()?
+                }
+                scope {
+                    let a = fork { ask(.Post, "/users", ADA) }
+                    let b = fork { ask(.Post, "/users", ADA) }
+                    end_when_blocked(hold, 2, false)
+                    let one = std.tasks.Task.join_ok(move a).status
+                    let two = std.tasks.Task.join_ok(move b).status
+                    assert std.num.min<u16>(one, two) == 201
+                    assert std.num.max<u16>(one, two) == 409
+                }
+                assert count("users")? == 1
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "two guesses at once are both counted" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                // Nine tries already, by a request that has not ended: one of the two may pass.
+                let now = std.sys.Clock.wall().ns / 1_000_000_000
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } {
+                    let _ = sql"INSERT INTO sign_in_attempts(email, attempts, started_at) VALUES('ada@example.com', 9, $now)".exec()?
+                }
+                scope {
+                    let a = fork { ask(.Post, "/sessions", ADA) }
+                    let b = fork { ask(.Post, "/sessions", ADA) }
+                    end_when_blocked(hold, 2)
+                    let one = std.tasks.Task.join_ok(move a).status
+                    let two = std.tasks.Task.join_ok(move b).status
+                    assert std.num.min<u16>(one, two) == 401
+                    assert std.num.max<u16>(one, two) == 429
+                }
+                assert count("sign_in_attempts WHERE attempts = 11")? == 1
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "a sign-in with the old password does not outlive a password change" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                let _ = ask(.Post, "/users", ADA)
+                // Another server process is changing the password, and has not committed.
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } {
+                    let _ = sql"UPDATE users SET password_hash = 'another'".exec()?
+                    let _ = sql"DELETE FROM sessions".exec()?
+                }
+                scope {
+                    let a = fork { ask(.Post, "/sessions", ADA) }
+                    end_when_blocked(hold, 1)
+                    assert std.tasks.Task.join_ok(move a).status == 401
+                }
+                assert count("sessions")? == 0
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "two password changes from one password at once: one wins" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                let token = token_of(ask(.Post, "/users", ADA).body)
+                let change = "{\"current_password\":\"correct horse\",\"new_password\":\"battery staple\"}"
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } { let _ = sql"SELECT id FROM users FOR UPDATE".exec()? }
+                scope {
+                    let a = fork { ask(.Put, "/password", change, token) }
+                    let b = fork { ask(.Put, "/password", change, token) }
+                    end_when_blocked(hold, 2)
+                    let one = std.tasks.Task.join_ok(move a).status
+                    let two = std.tasks.Task.join_ok(move b).status
+                    assert std.num.min<u16>(one, two) == 200
+                    assert std.num.max<u16>(one, two) == 401
+                }
+                assert count("sessions")? == 1
+            }
+        }
+    }
+}
+
+@tag("postgres")
+test "two workers do not take one job" {
+    provide {
+        std.sys.Net.Live,
+        std.sys.Dns.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.sys.TlsRoots.Live,
+        std.sys.SystemEnv,
+        std.sys.Stdio.Capture,
+        std.tasks.PoolTasks,
+    } {
+        let .Some(database) = create_database()? else { return }
+        defer drop_database(database)
+        provide { sql.pg.Open(sql.pg.PoolConfig.from_pg(database)), jobs.Routes } {
+            let _ = sql.migrate(migrations().view_of())?
+            provide { bloody.App("jobs", "0.1.0") } {
+                sql.exec_script("CREATE TABLE runs(job BIGINT NOT NULL)")?
+                sql.tx_write(|mut tx: sql.Tx| { bloody.jobs.enqueue(tx, "x", 1u64)? })?
+                let hold = sql.Db.begin(.Immediate)?
+                provide { sql.InTx(hold) } { let _ = sql"SELECT id FROM bloody_jobs FOR UPDATE".exec()? }
+                scope {
+                    let a = fork { one_worker() }
+                    let b = fork { one_worker() }
+                    end_when_blocked(hold, 2)
+                    let one = std.tasks.Task.join_ok(move a)
+                    let two = std.tasks.Task.join_ok(move b)
+                    assert one != two
+                }
+                assert count("runs")? == 1
+            }
+        }
+    }
+}
+
+priv layer Counts: bloody.jobs.Runner needs { sql.Db } {
+    fn run(job: bloody.jobs.Job) fails { bloody.jobs.Failed } {
+        try { let _ = sql"INSERT INTO runs(job) VALUES(${job.id})".exec()? } catch {
+            err => fail bloody.jobs.Failed { reason: std.text.show(err) },
+        }
+    }
+}
+
+/// One pass of a worker: whether it ran a job.
+priv fn one_worker() -> bool needs { sql.Db, std.sys.Clock, std.sys.Stdio } {
+    provide { Counts } {
+        try { bloody.jobs.run_next()? } catch {
+            err => {
+                std.sys.Stdio.eprintln("worker: ${std.text.show(err)}")
+                false
+            },
+        }
+    }
+}
+
+// The checksum of an applied migration is kept in the database, so SQLite's text must stay
+// what 0.5.1 wrote. These need no server.
+test "the SQLite migrations are what 0.5.1 applied" {
+    assert sql.Migration.checksum(bloody.auth.migration(1).up) == "f753cc3722ad7bf5bd8faae3946769f347cfdb0680f9d7fe4865ffd412d545b5"
+    assert sql.Migration.checksum(bloody.once.migration(2).up) == "8e5d54314584fccfdc5ce8227c60247437ff59245d60c7e7b08882a28caa4421"
+    assert sql.Migration.checksum(bloody.jobs.migration(3).up) == "1324282e7d90c72b94478c586c236d4036de8d83883dbe91aab1a09f61e944f1"
+}

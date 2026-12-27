@@ -165,6 +165,111 @@ error: 1 definition(s) refused
 
 **Fix:** on these methods a struct is the query: give it `@derive(bloody.Query)`, or use `post_`, `put_` or `patch_`.
 
+### A stated path on another parameter
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(_access: bloody.Public, @bloody.Route(path: "/x") id: u64) -> u64 { id }
+```
+
+```text
+[expand] rejected derive_attr: id: `path` and `status` go on the access parameter; move them to the `CurrentUser` or `Public` parameter (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** move them to the access parameter. Only `header` goes on another one.
+
+### A path without a leading `/`
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(path: "reports") _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `path: "reports"` must start with `/`, as in `/order-items` (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** start the path with `/`.
+
+### A malformed path
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(path: "/reports/") _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `/reports/` has an empty segment; write one name between each `/`, with none at the end (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** remove the extra `/`. A brace inside a segment, such as `r{id}`, is refused with `a value is a whole segment`, and other characters with ``write `...` with letters, digits and `-._~` ``.
+
+### A path value used twice
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(path: "/a/{id}/b/{id}") _access: bloody.Public, id: u64) -> u64 { id }
+```
+
+```text
+[expand] rejected derive_attr: _access: `/a/{id}/b/{id}` uses `{id}` twice; give each value its own name (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** give each value its own name and parameter.
+
+### A status that is not a success
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(status: 302) _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `status: 302` is not a success status; use 200 to 299, and fail with a `bloody.Error` for the rest (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** use 200 to 299.
+
+### `204` with a value
+
+```rust
+@derive(bloody.Route)
+pub fn get_report(@bloody.Route(status: 204) _access: bloody.Public) -> u64 { 1 }
+```
+
+```text
+[expand] rejected derive_attr: _access: `status: 204` sends no body, but `get_report` returns a value; return nothing, or use another status (Route_for_get_report) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.get_report`
+error: 1 definition(s) refused
+```
+
+**Fix:** return nothing, or choose another status.
+
+### No value with another status
+
+```rust
+@derive(bloody.Route)
+pub fn post_reports(@bloody.Route(status: 201) _access: bloody.Public) {}
+```
+
+```text
+[expand] rejected derive_attr: _access: `post_reports` returns nothing, so its status is 204 or 202; return a value to answer 201 (Route_for_post_reports) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.post_reports`
+error: 1 definition(s) refused
+```
+
+**Fix:** return a value, or use `202` or `204`.
+
 ## Once
 
 ### `Once` without a user
@@ -290,44 +395,62 @@ pub struct Filter { pub year: u32 }
 ```
 
 ```text
-[expand] rejected derive_attr: year: `bloody.Query` reads `str`, `u64`, `bool`, `Option<str>` and `Option<u64>` (Query_for_Filter) (in mistake.blood:3:1)
+[expand] rejected derive_attr: year: `bloody.Query` reads `str`, `u64`, `i64`, `bool`, refined `str` and `u64`, enums of plain names, and `Option` or `Vec` of these (Query_for_Filter) (in mistake.blood:3:1)
   hint: from `@derive` on `tutorial.Filter`
 error: 1 definition(s) refused
 ```
 
-**Fix:** use `str`, `u64`, `bool`, `Option<str>` or `Option<u64>`.
+**Fix:** use one of those [types](bloody.md#query).
 
-### A rule on a field that is not a `u64`
+### A rule on another base
 
 ```rust
-pub type Word = str where 1 <= self.len()
+pub type Code = u32 where self <= 9
 
 @derive(bloody.Query)
-pub struct Filter { pub word: Word }
+pub struct Filter { pub code: Code }
 ```
 
 ```text
-[expand] rejected derive_attr: word: `bloody.Query` reads refined `u64` fields so far; `word` has another base (Query_for_Filter) (in mistake.blood:5:1)
+[expand] rejected derive_attr: code: `bloody.Query` reads refined `str` and `u64`; `code` has another base (Query_for_Filter) (in mistake.blood:5:1)
   hint: from `@derive` on `tutorial.Filter`
 error: 1 definition(s) refused
 ```
 
-**Fix:** use a refined `u64`, or check the text in the handler.
+**Fix:** use a refined `u64` or `str`, or check the value in the handler.
 
-### An `Option` of another type
+### An enum that carries values
 
 ```rust
-@derive(Copy, bloody.Query)
-pub struct Filter { pub open: Option<bool> }
+@derive(std.Json)
+pub enum Range { All, Since { year: u64 } }
+
+@derive(bloody.Query)
+pub struct Filter { pub range: Range }
 ```
 
 ```text
-[expand] rejected derive_attr: open: an optional query value is `Option<str>` or `Option<u64>` (Query_for_Filter) (in mistake.blood:3:1)
+[expand] rejected derive_attr: range: `range` is an enum whose `Since` carries values; a query enum has plain names only (Query_for_Filter) (in mistake.blood:6:1)
   hint: from `@derive` on `tutorial.Filter`
 error: 1 definition(s) refused
 ```
 
-**Fix:** use `Option<str>` or `Option<u64>`.
+**Fix:** use an enum of plain names, and a second field for the value.
+
+### A list with a default
+
+```rust
+@derive(bloody.Query)
+pub struct Filter { pub tag: Vec<str> = [] }
+```
+
+```text
+[expand] rejected derive_attr: tag: `tag` is empty when no value is given; leave out its default (Query_for_Filter) (in mistake.blood:3:1)
+  hint: from `@derive` on `tutorial.Filter`
+error: 1 definition(s) refused
+```
+
+**Fix:** remove the default.
 
 ### A default that is not a literal
 

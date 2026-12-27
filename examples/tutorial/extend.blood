@@ -40,6 +40,7 @@ pub fn serve_for_web() -> u8
         std.sys.Clock,
         std.sys.Signals,
         std.sys.Stdio,
+        std.tasks.Tasks,
     }
 {
     provide { bloody.App("tutorial", "0.1.0") } {

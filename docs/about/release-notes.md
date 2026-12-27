@@ -2,6 +2,41 @@
 
 The versions are [tags](https://github.com/onurceri/bloodyapi/tags) in the repository.
 
+## 0.6.0 (2026-12-27)
+
+**New**
+
+- Requests are handled on several threads, so a slow one no longer holds up the rest. `WORKERS` sets
+  how many: one for each CPU, 2 to 8, when unset.
+- [Postgres](../how-to/postgres.md) for `bloody.auth`, `bloody.once` and `bloody.jobs`, also with
+  several servers. Blood's TLS and SCRAM are unaudited.
+- A handler can state its path and success status: `@bloody.Route(path: "/order-items", status: 202)`.
+- A handler can read request headers: `@bloody.Route(header: "X-Source") source: str`.
+- Query fields can be `i64`, a `str` with a rule, an enum, and an `Option` or a `Vec` of any type a
+  query reads.
+- A refused input is named in `field`, beside `detail`.
+- `bloody.AccessLog` writes one line for each request. New projects have it.
+- The API document names its types, so that client generators can too. It no longer lists the
+  services a handler needs in its description; `x-needs` still does.
+
+**Changed**
+
+- `bloody.serve` needs `std.tasks.Tasks`. Provide `std.tasks.PoolTasks` in `main`.
+- A `str` in the path is percent-decoded. Remove your own decoding.
+- A bad input to a `bloody.Once` handler is refused before its key is read.
+- `bloody.Endpoint` has a new field, `schemas`, and `bloody.list` a new argument. `query_number`,
+  `query_bool`, `optional_text` and `optional_number` are gone. Only code that calls these directly
+  is affected.
+
+**Fixed**
+
+- With several servers, a sign-in with the old password could keep its session through a password
+  change.
+
+To upgrade a project, change the tag of every Bloody package in `package.blood` to `v0.6.0` and run
+`blood pkg lock`. Then write `provide { std.tasks.PoolTasks } { bloody.serve("name") }` in `main`. Open
+SQLite with `.{ readers: 8 }`, so that reads do not wait for writes. Your database does not change.
+
 ## 0.5.1 (2026-12-27)
 
 - Bloody works with Blood 0.0.25. What you write with Bloody does not change.

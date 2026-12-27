@@ -83,15 +83,15 @@ When two processes start together and the database is new, or has a migration to
 can stop with `Error.Busy` or `Error.UniqueViolation`. Start it again. A supervisor does this for
 you.
 
-More than one worker may run. Each job is taken by one of them.
+More than one worker may run. Each job is taken by one of them. With [Postgres](postgres.md) they
+can run on several machines.
 
 ## Keep jobs short, and their transactions shorter
 
 No transaction is open while a job runs. Do not open one around slow work inside a job. SQLite
-allows one writer, and the API handles one request at a time: a request that writes waits for your
-transaction, and every other request waits behind it, even one that reads nothing. In a test, one
-slow transaction in a job stalled the whole API for as long as it was open. After 5 seconds the
-waiting write fails with `500`.
+allows one writer: a request that writes waits for your transaction, and holds its
+[worker](settings.md#workers) while it waits. When every worker waits, so does every other
+request. After 5 seconds the waiting write fails with `500`.
 
 A job must also finish within 5 minutes, or another worker may run it too.
 

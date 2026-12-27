@@ -17,26 +17,37 @@ pub trait Route { fn route(mut call: Call) }
 `get_authors_by_author_books` is `GET /authors/{author}/books`. A name of a path value is one
 word, because `_` separates segments.
 
+**Stated path and status.** The access parameter may carry
+`@bloody.Route(path: "/order-items/{id}", status: 202)`. Both keys may be left out. The name
+still gives the method, and with a `path` it needs nothing else: `get`, `post`. A path starts with
+`/`; each segment is a `{name}` of a parameter, or letters, digits and `-._~`. A status is from
+200 to 299.
+
 **Access.** Exactly one parameter of type `bloody.CurrentUser` or `bloody.Public`.
 
 **Needs and fails.** A handler may declare `needs`. It may `fail` with enums that derive
 `bloody.Error`, with `sql.Error` and with `bloody.Unavailable`.
 
-**Success status.** `204` when it returns nothing, else `201` for `post_` and `200` for the
-rest.
+**Success status.** The stated one. Else `204` when it returns nothing, `201` for `post_` and
+`200` for the rest. A handler that returns nothing answers `204` or `202`; one that returns a
+value cannot answer `204`.
 
-**Order of checks.** Method and path, then access, then, for a `Once` handler, the key, then the
-inputs, then the handler.
+**Order of checks.** Method and path, then access, then the inputs, then, for a `Once` handler,
+the key, then the handler.
 
 ### Inputs
 
 | Parameter | Read from | Types |
 |---|---|---|
 | named as a `{value}` of the path | the path | `str`, `u64`, a refined `u64` |
+| marked `@bloody.Route(header: "X-Source")` | that request header | `str`, or `Option<str>` when it may be left out |
 | a struct with [`Query`](#query), on `GET` and `DELETE` | the query | see below |
 | a struct with `std.Json`, on `POST`, `PUT` and `PATCH` | the body | any JSON type; at most one |
 
-A path `str` is not percent-decoded. A path or query number stops at [`MAX_ID`](#max_id-and-id).
+A path value is percent-decoded once, and `+` stays `+`. Text that is not UTF-8 answers `422`;
+Blood's server refuses a malformed escape, such as `%zz`, with a plain `400`. A path with `%2F`,
+or a segment that decodes to `.`, `..` or a control character, matches no route. A `u64` in a path or
+query stops at [`MAX_ID`](#max_id-and-id).
 
 ## `CurrentUser` and `Public`
 
@@ -82,6 +93,7 @@ pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio }
 ```
 
 Turns the provided `Api` into an `http.App`, and adds `GET /openapi.json` and `GET /docs`.
+Both are built once, when the app starts.
 Server failures are written to standard error. Two handlers with the same method and path, or
 one on `/docs`, stop the server at start:
 
@@ -101,12 +113,23 @@ The first route id for routes that you add in a [layer over `App`](../how-to/htt
 
 ```rust
 pub fn serve(name: str) -> u8
-    needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks }
 ```
 
 Serves the provided `http.App` until `SIGTERM` or Ctrl-C, and returns the program's exit code.
-It reads `PORT` and `HOST`; `name` starts its messages. See
-[settings](../how-to/settings.md).
+It reads `PORT`, `HOST` and `WORKERS`; `name` starts its messages. Provide
+`std.tasks.PoolTasks` in `main`. The [workers](../how-to/settings.md#workers) run at the same
+time, so what the app's layers hold must be safe to share between threads; the compiler checks
+it. See [settings](../how-to/settings.md).
+
+## `AccessLog`
+
+```rust
+pub layer AccessLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio }
+```
+
+Writes a line to standard error for each request. Provide it inside `App`. See
+[logs](../how-to/settings.md#logs).
 
 ## `Cors`
 
@@ -140,12 +163,19 @@ each variant.
 ## `Problem` and `problem`
 
 ```rust
-pub struct Problem { pub title: str, pub status: u16, pub code: str, pub detail: str }
-pub fn problem(status: u16, code: str, detail: str) -> http.Response
+pub struct Problem {
+    pub title: str,
+    pub status: u16,
+    pub code: str,
+    pub detail: str,
+    pub field: Option<str> = .None,
+}
+pub fn problem(status: u16, code: str, detail: str, field: Option<str> = .None) -> http.Response
 ```
 
 The body of every error answer (`application/problem+json`, RFC 9457). Use `problem` in your own
-[layers](../how-to/http-routes.md) to answer in the same shape.
+[layers](../how-to/http-routes.md) to answer in the same shape. `field` names the input at fault
+and is left out when there is none.
 
 ## `Unavailable`
 
@@ -167,12 +197,16 @@ pub trait Query { fn from_query(query: str) -> Self fails { BadInput } }
 |---|---|---|
 | `str` | percent-encoded UTF-8 | `422`, unless it has a default |
 | `u64` | a whole number up to `MAX_ID` | `422`, unless it has a default |
-| refined `u64` | a number that fits the rule | `422`, unless it has a default |
+| `i64` | a whole number, negative or not | `422`, unless it has a default |
 | `bool` | `true` or `false` | `422`, unless it has a default |
-| `Option<str>`, `Option<u64>` | as above | `.None` |
+| refined `str` or `u64` | a value that fits the rule | `422`, unless it has a default |
+| an enum of plain names with `std.Json` | a name as `std.Json` writes it | `422` |
+| `Option` of any of these | as above | `.None` |
+| `Vec` of any of these | the key repeated: `?tag=a&tag=b` | empty |
 
-A default is a literal, such as `= 20`. Unknown parameters are ignored. When a name comes twice,
-the first counts. You can call `bloody.Query.from_query<T>(text)` yourself.
+A default is a literal, such as `= 20`; a `str` with a rule, an enum and a `Vec` take none. Unknown parameters
+are ignored. When a key with one value comes twice, the first counts. You can call
+`bloody.Query.from_query<T>(text)` yourself.
 
 ## `BadInput`
 
@@ -247,13 +281,14 @@ does.
 ## The API document
 
 ```rust
-pub struct Endpoint { pub method: str, pub path: str, pub operation: str }
+pub struct Endpoint { pub method: str, pub path: str, pub operation: str, pub schemas: str }
 pub fn endpoints() -> Vec<Endpoint> needs { Api }
 pub fn openapi(title: str, version: str) -> str needs { Api }
 ```
 
 `endpoints` lists the app's endpoints in order; `operation` is the OpenAPI operation object as
-JSON. `openapi` is the whole document, the same text that `/openapi.json` serves.
+JSON, and `schemas` the named types it refers to, one `name<TAB>schema` line each. `openapi` is
+the whole document, the same text that `/openapi.json` serves.
 
 ## Used by generated code
 
@@ -268,10 +303,12 @@ The derives write calls to these public items. You do not call them in a normal 
 | `turn(mut call)`, `answer(mut call, reply)` | run the matched route and keep its answer |
 | `anyone()`, `current_user(mut call)` | make `Public` and `CurrentUser` |
 | `body_of<T>(call)`, `query_of<T>(call)` | read a body or a query |
-| `path_text(call, slot, name)`, `path_number(call, slot, name)` | read a path value |
+| `path_text(call, slot, name)`, `path_number(call, slot, name)` | read and decode a path value |
+| `header_text(call, name)`, `header_option(call, name)` | read a request header |
 | `path_refined(name, expected, found)` | refuse a path value that breaks its rule |
-| `query_text`, `query_number`, `query_bool`, `optional_text`, `optional_number` | read one query field |
-| `query_has(query, name)`, `bad_number(name, expected, found)` | a field's presence and refusal |
+| `query_text`, `query_all`, `query_has` | a key's first value, all its values, its presence |
+| `parse_number`, `parse_signed`, `parse_bool`, `parse_enum` | read one query value |
+| `bad_number(name, expected, found)`, `bad_text(name, expected, found)` | refuse a query value that breaks its rule |
 | `bad_input(field, expected, found)` | the `422` answer |
 | `ok(value)`, `created(value)`, `no_content()` | the success answers |
 | `error_table<E>()`, `error_at<E>(index)` | an error enum's rows and answers |

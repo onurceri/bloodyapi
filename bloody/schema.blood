@@ -1,4 +1,6 @@
 /// JSON Schema for the types a handler reads and returns. Refined types carry their rule.
+/// Structs and enums are named: each goes once into `components`, a `name<TAB>schema` line
+/// per type, and is referred to.
 namespace bloody
 
 priv const MAX_DEPTH: u64 = 16
@@ -8,22 +10,24 @@ priv fn field_schema(
     ty: std.meta.Ty,
     refined: Option<std.meta.Refined>,
     depth: u64,
+    mut components: Vec<str>,
 ) -> str fails { std.meta.Refused } {
     if depth > MAX_DEPTH { fail refuse("", "a type nests deeper than ${MAX_DEPTH} levels") }
     if refined is .Some(r) {
-        return refined_schema(s, r, depth)?
+        return refined_schema(s, r, depth, mut components)?
     }
     if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) {
-        let schema = field_schema(s, inner, .None, depth + 1)?
+        let schema = field_schema(s, inner, .None, depth + 1, mut components)?
         return "{\"anyOf\":[${schema},{\"type\":\"null\"}]}"
     }
     if std.meta.instance_item(s, ty, "std.Vec") is .Some(inner) {
-        let schema = field_schema(s, inner, .None, depth + 1)?
+        let schema = field_schema(s, inner, .None, depth + 1, mut components)?
         return "{\"type\":\"array\",\"items\":${schema}}"
     }
     if std.meta.instance_item(s, ty, "bloody.Items") is .Some(inner) {
-        let schema = field_schema(s, inner, .None, depth + 1)?
-        return "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":${schema}},\"next\":{\"anyOf\":[{\"type\":\"integer\",\"minimum\":0},{\"type\":\"null\"}]}},\"required\":[\"items\",\"next\"]}"
+        let schema = field_schema(s, inner, .None, depth + 1, mut components)?
+        let name = "Items_${type_name(s, inner)}"
+        return component(name, "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":${schema}},\"next\":{\"anyOf\":[{\"type\":\"integer\",\"minimum\":0},{\"type\":\"null\"}]}},\"required\":[\"items\",\"next\"]}", mut components)
     }
     match std.meta.ty_node(s, ty) {
         std.meta.TyNode.Unit => "{\"type\":\"null\"}",
@@ -35,8 +39,8 @@ priv fn field_schema(
             .Bool => "{\"type\":\"boolean\"}",
             _ => "{\"type\":\"integer\"}",
         },
-        std.meta.TyNode.View { elem } => field_schema(s, elem, .None, depth + 1)?,
-        std.meta.TyNode.Named { def, .. } => def_schema(s, def, depth)?,
+        std.meta.TyNode.View { elem } => field_schema(s, elem, .None, depth + 1, mut components)?,
+        std.meta.TyNode.Named { def, .. } => def_schema(s, ty, def, depth, mut components)?,
         _ => fail refuse("", "this type has no JSON form"),
     }
 }
@@ -46,36 +50,85 @@ priv fn param_schema(
     s: std.meta.Schema,
     ty: std.meta.Ty,
     refined: Option<std.meta.Refined>,
+    mut components: Vec<str>,
 ) -> str fails { std.meta.Refused } {
     if refined is .None && std.meta.is_u64(s, ty) {
         return "{\"type\":\"integer\",\"minimum\":0,\"maximum\":${MAX_ID}}"
     }
     if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) {
-        return param_schema(s, inner, .None)?
+        return param_schema(s, inner, .None, mut components)?
     }
-    field_schema(s, ty, refined, 0u64)?
+    if std.meta.instance_item(s, ty, "std.Vec") is .Some(inner) {
+        let schema = param_schema(s, inner, .None, mut components)?
+        return "{\"type\":\"array\",\"items\":${schema}}"
+    }
+    field_schema(s, ty, refined, 0u64, mut components)?
+}
+
+/// Adds `name` once, and answers the reference to it.
+priv fn component(name: str, schema: str, mut components: Vec<str>) -> str {
+    let row = "${name}\t"
+    let known = false
+    for c in components {
+        if c.starts_with(row) { known = true }
+    }
+    if !known { components.push("${row}${schema}") }
+    "{\"$$ref\":\"#/components/schemas/${name}\"}"
+}
+
+/// A type's name in `components`: its full name, so that `shop.Order` and `billing.Order` stay
+/// apart, then `_` and each type argument, as in `Items_shop.Order`.
+priv fn type_name(s: std.meta.Schema, ty: std.meta.Ty) -> str {
+    match std.meta.ty_node(s, ty) {
+        std.meta.TyNode.View { elem } => type_name(s, elem),
+        std.meta.TyNode.Named { def, args } => {
+            let path = std.meta.def_info(s, def).path
+            let name: str = if path == "bloody.Items" { "Items" } else { path.clone() }
+            for a in args { name.push("_${type_name(s, a)}") }
+            name
+        },
+        std.meta.TyNode.Str => "str",
+        std.meta.TyNode.Bool => "bool",
+        std.meta.TyNode.Scalar { kind } => match kind {
+            .U8 => "u8",
+            .U16 => "u16",
+            .U32 => "u32",
+            .U64 => "u64",
+            .I8 => "i8",
+            .I16 => "i16",
+            .I32 => "i32",
+            .I64 => "i64",
+            .F32 => "f32",
+            .F64 => "f64",
+            _ => "number",
+        },
+        _ => "value",
+    }
 }
 
 priv fn def_schema(
     s: std.meta.Schema,
+    ty: std.meta.Ty,
     def: std.meta.Def,
     depth: u64,
+    mut components: Vec<str>,
 ) -> str fails { std.meta.Refused } {
     let info = std.meta.def_info(s, def)
     match info.shape {
-        std.meta.DefShape.Refined { refined } => refined_schema(s, refined, depth)?,
+        std.meta.DefShape.Refined { refined } => refined_schema(s, refined, depth, mut components)?,
         std.meta.DefShape.Struct { fields, .. } => {
             let props: Vec<str> = []
             let required: Vec<str> = []
             for f in fields {
-                let schema = field_schema(s, f.ty, f.refined, depth + 1)?
+                let schema = field_schema(s, f.ty, f.refined, depth + 1, mut components)?
                 props.push("${json_str(f.name)}:${schema}")
                 if f.default is std.meta.Default.Required
                     && std.meta.instance_item(s, f.ty, "std.Option") is .None {
                     required.push(json_str(f.name))
                 }
             }
-            "{\"type\":\"object\",\"properties\":{${std.text.join(props, ",")}},\"required\":[${std.text.join(required, ",")}]}"
+            let object = "{\"type\":\"object\",\"properties\":{${std.text.join(props, ",")}},\"required\":[${std.text.join(required, ",")}]}"
+            component(type_name(s, ty), object, mut components)
         },
         std.meta.DefShape.Enum { variants, .. } => {
             for v in variants {
@@ -87,7 +140,8 @@ priv fn def_schema(
                 }
             }
             let names = [json_str(v.name) for v in variants]
-            "{\"type\":\"string\",\"enum\":[${std.text.join(names, ",")}]}"
+            let choice = "{\"type\":\"string\",\"enum\":[${std.text.join(names, ",")}]}"
+            component(type_name(s, ty), choice, mut components)
         },
         _ => fail refuse("", "`${info.path}` has no JSON form"),
     }
@@ -100,8 +154,9 @@ priv fn refined_schema(
     s: std.meta.Schema,
     r: std.meta.Refined,
     depth: u64,
+    mut components: Vec<str>,
 ) -> str fails { std.meta.Refused } {
-    let base = field_schema(s, r.base, .None, depth + 1)?
+    let base = field_schema(s, r.base, .None, depth + 1, mut components)?
     let kind: str = if base.contains("\"integer\"") {
         "integer"
     } else if base.contains("\"number\"") {

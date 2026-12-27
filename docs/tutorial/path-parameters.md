@@ -69,19 +69,30 @@ Content-Type: application/problem+json
 {"title":"Unprocessable Content","status":422,"code":"bad_input","detail":"shelf: expected a whole number, found four"}
 ```
 
+## A path the name cannot say
+
+A name has no `-`, and each `_` starts a new segment. State such a path, or another success
+status, on the access parameter:
+
+```rust
+--8<-- "examples/shop/document_tests.blood:stated-route"
+```
+
+This answers `POST /api/v1/order-items` with `202`. The name still gives the method. Both keys
+may be left out; see [the reference](../reference/bloody.md#route).
+
 ## Limits
 
-!!! warning "Path text is not percent-decoded"
-    A `str` from the path arrives as the client wrote it. Query values are decoded; path values
-    are not.
+A `str` from the path arrives percent-decoded, and `+` stays `+`. A path with an encoded slash,
+`%2F`, answers `404`, so a value never holds a `/`.
 
-    ```sh
-    curl http://127.0.0.1:8080/greetings/a%20b
-    ```
+```sh
+curl http://127.0.0.1:8080/greetings/caf%C3%A9
+```
 
-    ```json
-    "hello, a%20b"
-    ```
+```json
+"hello, café"
+```
 
 - A `u64` from the path stops at 9223372036854775807, the largest number a database stores.
 - A path value cannot have another type, such as `u32` or a `str` with a rule.

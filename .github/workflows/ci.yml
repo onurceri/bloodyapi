@@ -31,3 +31,26 @@ jobs:
           cd "$RUNNER_TEMP"
           ./bloody new journal --from "file://$RUNNER_TEMP/source"
           cd journal && ../bloody check
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bloody
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bloody" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Blood
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg lock
+      - name: Test against Postgres
+        env:
+          BLOODY_PG_URL: postgres://bloody@127.0.0.1:5432/bloody
+        run: blood test examples/postgres/postgres_tests.blood

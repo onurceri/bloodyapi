@@ -94,6 +94,7 @@ nav:
       - Settings and running: how-to/settings.md
       - Deploying: how-to/deploying.md
       - Background jobs: how-to/jobs.md
+      - Postgres: how-to/postgres.md
       - CORS: how-to/cors.md
       - Your own sessions: how-to/sessions.md
       - Plain routes and every answer: how-to/http-routes.md

@@ -6,6 +6,7 @@ Workspace {
         "jobs",
         "examples/shop",
         "examples/jobs",
+        "examples/postgres",
         "examples/starter",
         "examples/tutorial",
         "cli",
