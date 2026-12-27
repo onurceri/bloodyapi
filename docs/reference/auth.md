@@ -15,11 +15,11 @@ Optional. Accounts and sessions in your SQL database. Source:
 ## `migration`
 
 ```rust
-pub fn migration(version: i64) -> sql.Migration
+pub fn migration(version: i64, dialect: sql.Dialect = .Sqlite) -> sql.Migration
 ```
 
 Creates the tables `users`, `sessions` and `sign_in_attempts`. Choose the version. Your tables
-can refer to `users(id)`.
+can refer to `users(id)`. For [Postgres](../how-to/postgres.md), pass `.Postgres`.
 
 ## `routes`
 
@@ -92,4 +92,4 @@ Looks tokens up in the database.
 | guess limit | 10 tries for one email, sign-ins and password changes together, then `429` until 15 minutes after the first; a success clears the count |
 | unknown email | the same answer and the same hashing work as a wrong password |
 | taken email | `POST /users` says so with `409` |
-| password change | the new password, the end of all sessions and the new session are one transaction; of two changes from the same password, only one succeeds |
+| password change | the new password, the end of all sessions and the new session are one transaction; of two changes from the same password, only one succeeds; a sign-in with the old password that meets a change does not get a session that outlives it |

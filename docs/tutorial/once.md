@@ -82,7 +82,8 @@ curl -X POST http://127.0.0.1:8080/logs -H "Authorization: Bearer $TOKEN" \
 {"id":2,"book":2,"pages":20}
 ```
 
-A kept answer lasts one day. Keys belong to one user.
+A kept answer lasts one day. Keys belong to one user. A repeat that arrives while the first request
+is still running waits for it.
 
 !!! warning "Your database only"
     `Once` cannot take back an email or a payment that the handler sent. A crash after sending

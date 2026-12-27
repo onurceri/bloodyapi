@@ -63,12 +63,20 @@ pub enum AuthError {
 }
 
 /// Creates the tables. Put it in the app's migrations under a version of the app's choosing.
-pub fn migration(version: i64) -> sql.Migration {
+/// Postgres needs its own text: pass `.Postgres` as the dialect.
+pub fn migration(version: i64, dialect: sql.Dialect = .Sqlite) -> sql.Migration {
+    // SQLite's text must never change: applied migrations are checked against it.
+    let id: str = if dialect is .Postgres {
+        "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
+    } else {
+        "INTEGER PRIMARY KEY"
+    }
+    let user: str = if dialect is .Postgres { "BIGINT" } else { "INTEGER" }
     sql.Migration {
         version,
         name: "bloody_auth",
-        up: "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
-CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at BIGINT NOT NULL);
+        up: "CREATE TABLE users(id $id, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
+CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id $user NOT NULL REFERENCES users(id), expires_at BIGINT NOT NULL);
 CREATE INDEX sessions_by_user ON sessions(user_id);
 CREATE TABLE sign_in_attempts(email TEXT PRIMARY KEY, attempts INTEGER NOT NULL, started_at BIGINT NOT NULL)",
     }
@@ -117,7 +125,15 @@ pub fn post_sessions(_access: bloody.Public, input: SignIn) -> Session
     let hash = hash_password(input.password, account.salt)?
     if !same(hash, account.password_hash) { fail AuthError.WrongCredentials }
     let _ = sql"DELETE FROM sign_in_attempts WHERE email = $email".exec()?
-    open_session(account.id)?
+    sql.tx_write(|mut tx: sql.Tx| -> Session {
+        provide { sql.InTx(tx.id()) } {
+            // Holds the account until the session is in, so that a password change cannot end
+            // every session in between. It fails when one did so since the check.
+            let same_password = sql"UPDATE users SET password_hash = password_hash WHERE id = ${account.id} AND password_hash = ${account.password_hash}".exec()?
+            if same_password == 0 { fail AuthError.WrongCredentials }
+            open_session(account.id)?
+        }
+    })?
 }
 
 /// Sign out of every session
@@ -169,6 +185,9 @@ pub layer SqlSessions: bloody.Sessions needs { sql.Db, std.sys.Clock } {
 @derive(Copy, sql.Row)
 priv struct Id { id: u64 }
 
+@derive(Copy, sql.Row)
+priv struct Tries { attempts: i64 }
+
 @derive(sql.Row)
 priv struct Account { id: u64, salt: str, password_hash: str }
 
@@ -193,14 +212,9 @@ priv fn open_session(user: u64) -> Session
 priv fn count_attempt(email: str) needs { sql.Db, std.sys.Clock } fails { AuthError, sql.Error } {
     let now = std.sys.Clock.wall().ns / 1_000_000_000
     let expired = now - ATTEMPT_WINDOW
-    let attempts = sql.tx_write(|mut tx: sql.Tx| -> i64 {
-        let _ = tx.exec(sql"DELETE FROM sign_in_attempts WHERE started_at <= $expired")?
-        let known = tx.exec(sql"UPDATE sign_in_attempts SET attempts = attempts + 1 WHERE email = $email")?
-        if known == 0 {
-            let _ = tx.exec(sql"INSERT INTO sign_in_attempts(email, attempts, started_at) VALUES($email, 1, $now)")?
-        }
-        tx.scalar<i64>(sql"SELECT attempts FROM sign_in_attempts WHERE email = $email")?
-    })?
+    let _ = sql"DELETE FROM sign_in_attempts WHERE started_at <= $expired".exec()?
+    // One statement, so that two first tries at once both count.
+    let attempts = sql"INSERT INTO sign_in_attempts(email, attempts, started_at) VALUES($email, 1, $now) ON CONFLICT(email) DO UPDATE SET attempts = sign_in_attempts.attempts + 1 RETURNING attempts".returning_one<Tries>()?.attempts
     if attempts > MAX_ATTEMPTS { fail AuthError.TooManyAttempts }
 }
 

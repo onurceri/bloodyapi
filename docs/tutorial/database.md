@@ -1,7 +1,7 @@
 # Database and migrations
 
 Your project uses SQLite through Blood's `sql` package. A handler that reads or writes says
-`needs { sql.Db }`.
+`needs { sql.Db }`. To use PostgreSQL instead, see [Postgres](../how-to/postgres.md).
 
 Now each user gets a reading list. Create `entries.blood` with its types:
 
