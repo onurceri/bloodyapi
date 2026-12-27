@@ -9,6 +9,9 @@ priv const DOCS_ID: u32 = 4000001
 
 /// Turns the provided [[Api]] into an `http.App`. Server failures are logged to standard error.
 pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio } {
+    // Built once, when the app starts, and copied into each answer.
+    let spec: str = openapi(title, version)
+    let page: str = docs_page(title)
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         let all = endpoints()
         for i in 0..all.len() {
@@ -26,12 +29,12 @@ pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio } {
         }
         if req.match_status == 404 { return problem(404, "not_found", "no such endpoint") }
         if req.route_id == OPENAPI_ID {
-            return http.Response.text(200, move openapi(title, version)).with_content_type(
+            return http.Response.text(200, spec.clone()).with_content_type(
                 "application/json",
             )
         }
         if req.route_id == DOCS_ID {
-            return http.Response.text(200, move docs_page(title)).with_content_type(
+            return http.Response.text(200, page.clone()).with_content_type(
                 "text/html; charset=utf-8",
             )
         }

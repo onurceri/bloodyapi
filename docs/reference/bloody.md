@@ -92,6 +92,7 @@ pub layer App(title: str, version: str): http.App needs { Api, std.sys.Stdio }
 ```
 
 Turns the provided `Api` into an `http.App`, and adds `GET /openapi.json` and `GET /docs`.
+Both are built once, when the app starts.
 Server failures are written to standard error. Two handlers with the same method and path, or
 one on `/docs`, stop the server at start:
 
@@ -111,12 +112,23 @@ The first route id for routes that you add in a [layer over `App`](../how-to/htt
 
 ```rust
 pub fn serve(name: str) -> u8
-    needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    needs { http.App, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks }
 ```
 
 Serves the provided `http.App` until `SIGTERM` or Ctrl-C, and returns the program's exit code.
-It reads `PORT` and `HOST`; `name` starts its messages. See
-[settings](../how-to/settings.md).
+It reads `PORT`, `HOST` and `WORKERS`; `name` starts its messages. Provide
+`std.tasks.PoolTasks` in `main`. The [workers](../how-to/settings.md#workers) run at the same
+time, so what the app's layers hold must be safe to share between threads; the compiler checks
+it. See [settings](../how-to/settings.md).
+
+## `AccessLog`
+
+```rust
+pub layer AccessLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio }
+```
+
+Writes a line to standard error for each request. Provide it inside `App`. See
+[logs](../how-to/settings.md#logs).
 
 ## `Cors`
 

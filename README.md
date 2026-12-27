@@ -178,7 +178,7 @@ Blood already ships HTTP, SQL and JSON, and Bloody builds on them. It adds only 
 Bloody works with Blood 0.0.25, and its API may still change. Know these limits before you start:
 
 - A handler that divides by zero or overflows a number stops the whole server, because Blood ends the process. Give inputs bounds, and run the server under something that restarts it.
-- Requests are handled one at a time. Each sign-in spends about 10 ms on hashing the password, so a flood of them slows everyone down.
+- A kept-alive connection waits while its worker runs a slow handler, and SQLite takes one writer at a time.
 - `bloody.auth` has no password reset yet. A password change needs the current password.
 - There are no limits by client address, because Blood does not give handlers that address. Put a proxy in front for this and for TLS.
 - Someone who knows an email can lock its owner out of signing in for up to 15 minutes, by using up the password guesses.

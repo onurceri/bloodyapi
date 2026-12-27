@@ -49,7 +49,9 @@ pub fn main() -> u8
                 provide { jobs.Mail } { bloody.jobs.work("worker") }
             } else {
                 provide { jobs.Routes } {
-                    provide { bloody.App("jobs", "0.1.0") } { bloody.serve("jobs") }
+                    provide { bloody.App("jobs", "0.1.0"), std.tasks.PoolTasks } {
+                        bloody.serve("jobs")
+                    }
                 }
             }
         }

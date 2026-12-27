@@ -7,12 +7,14 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 - A handler that divides by zero or overflows a number stops the whole server, because Blood
   ends the process. Give inputs bounds, and run the server under a
   [supervisor](../how-to/deploying.md#a-supervisor).
-- Requests are handled one at a time. Password hashing is slow on purpose, so many sign-ins at
-  once slow everyone down.
+- A [worker](../how-to/settings.md#workers) handles one request at a time. A kept-alive
+  connection waits while its own worker runs a slow handler.
+- Password hashing is slow on purpose, so many sign-ins at once slow everyone down.
+- SQLite takes one writer at a time, and a `bloody.Once` handler holds it while it runs. A write
+  that waits more than 5 seconds fails with `500`.
 - It speaks plain HTTP. Put a proxy in front for TLS.
 - A body is at most 1 MiB.
 - There are no limits by client address, because Blood does not give handlers that address.
-- The server writes no request log.
 - With SQLite, run one server for one database. [Postgres](../how-to/postgres.md) allows several,
   through Blood's unaudited driver.
 
@@ -49,7 +51,7 @@ Bloody works with Blood 0.0.25, and its API may still change. Know these before 
 
 - [`bloody.jobs`](../reference/jobs.md) runs a job at least once, not exactly once. A job must
   finish within 5 minutes, and after a crash it waits up to 5 minutes. With SQLite, a slow
-  transaction inside a job stalls the API.
+  transaction inside a job makes the API's writes wait.
 
 ## The check command
 
