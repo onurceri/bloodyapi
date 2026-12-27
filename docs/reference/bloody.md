@@ -43,7 +43,10 @@ the key, then the handler.
 | a struct with [`Query`](#query), on `GET` and `DELETE` | the query | see below |
 | a struct with `std.Json`, on `POST`, `PUT` and `PATCH` | the body | any JSON type; at most one |
 
-A path `str` is not percent-decoded. A path or query number stops at [`MAX_ID`](#max_id-and-id).
+A path value is percent-decoded once, and `+` stays `+`. Text that is not UTF-8 answers `422`;
+Blood's server refuses a malformed escape, such as `%zz`, with a plain `400`. A path with `%2F`,
+or a segment that decodes to `.`, `..` or a control character, matches no route. A `u64` in a path or
+query stops at [`MAX_ID`](#max_id-and-id).
 
 ## `CurrentUser` and `Public`
 
@@ -147,12 +150,19 @@ each variant.
 ## `Problem` and `problem`
 
 ```rust
-pub struct Problem { pub title: str, pub status: u16, pub code: str, pub detail: str }
-pub fn problem(status: u16, code: str, detail: str) -> http.Response
+pub struct Problem {
+    pub title: str,
+    pub status: u16,
+    pub code: str,
+    pub detail: str,
+    pub field: Option<str> = .None,
+}
+pub fn problem(status: u16, code: str, detail: str, field: Option<str> = .None) -> http.Response
 ```
 
 The body of every error answer (`application/problem+json`, RFC 9457). Use `problem` in your own
-[layers](../how-to/http-routes.md) to answer in the same shape.
+[layers](../how-to/http-routes.md) to answer in the same shape. `field` names the input at fault
+and is left out when there is none.
 
 ## `Unavailable`
 
@@ -174,12 +184,16 @@ pub trait Query { fn from_query(query: str) -> Self fails { BadInput } }
 |---|---|---|
 | `str` | percent-encoded UTF-8 | `422`, unless it has a default |
 | `u64` | a whole number up to `MAX_ID` | `422`, unless it has a default |
-| refined `u64` | a number that fits the rule | `422`, unless it has a default |
+| `i64` | a whole number, negative or not | `422`, unless it has a default |
 | `bool` | `true` or `false` | `422`, unless it has a default |
-| `Option<str>`, `Option<u64>` | as above | `.None` |
+| refined `str` or `u64` | a value that fits the rule | `422`, unless it has a default |
+| an enum of plain names with `std.Json` | a name as `std.Json` writes it | `422` |
+| `Option` of any of these | as above | `.None` |
+| `Vec` of any of these | the key repeated: `?tag=a&tag=b` | empty |
 
-A default is a literal, such as `= 20`. Unknown parameters are ignored. When a name comes twice,
-the first counts. You can call `bloody.Query.from_query<T>(text)` yourself.
+A default is a literal, such as `= 20`; a `str` with a rule, an enum and a `Vec` take none. Unknown parameters
+are ignored. When a key with one value comes twice, the first counts. You can call
+`bloody.Query.from_query<T>(text)` yourself.
 
 ## `BadInput`
 
@@ -260,7 +274,8 @@ pub fn openapi(title: str, version: str) -> str needs { Api }
 ```
 
 `endpoints` lists the app's endpoints in order; `operation` is the OpenAPI operation object as
-JSON, and `schemas` the named types it refers to, one `name<TAB>schema` line each. `openapi` is the whole document, the same text that `/openapi.json` serves.
+JSON, and `schemas` the named types it refers to, one `name<TAB>schema` line each. `openapi` is
+the whole document, the same text that `/openapi.json` serves.
 
 ## Used by generated code
 
@@ -275,10 +290,11 @@ The derives write calls to these public items. You do not call them in a normal 
 | `turn(mut call)`, `answer(mut call, reply)` | run the matched route and keep its answer |
 | `anyone()`, `current_user(mut call)` | make `Public` and `CurrentUser` |
 | `body_of<T>(call)`, `query_of<T>(call)` | read a body or a query |
-| `path_text(call, slot, name)`, `path_number(call, slot, name)` | read a path value |
+| `path_text(call, slot, name)`, `path_number(call, slot, name)` | read and decode a path value |
 | `path_refined(name, expected, found)` | refuse a path value that breaks its rule |
-| `query_text`, `query_number`, `query_bool`, `optional_text`, `optional_number` | read one query field |
-| `query_has(query, name)`, `bad_number(name, expected, found)` | a field's presence and refusal |
+| `query_text`, `query_all`, `query_has` | a key's first value, all its values, its presence |
+| `parse_number`, `parse_signed`, `parse_bool`, `parse_enum` | read one query value |
+| `bad_number(name, expected, found)`, `bad_text(name, expected, found)` | refuse a query value that breaks its rule |
 | `bad_input(field, expected, found)` | the `422` answer |
 | `ok(value)`, `created(value)`, `no_content()` | the success answers |
 | `error_table<E>()`, `error_at<E>(index)` | an error enum's rows and answers |

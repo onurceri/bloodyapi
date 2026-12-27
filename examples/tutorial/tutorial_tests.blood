@@ -287,3 +287,163 @@ test "layers add a route, a header and an allowed origin" {
         }
     }
 }
+
+/// Every kind of query field, for the test below.
+@derive(Copy, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Order { Newest, MostRead }
+
+pub type Count = u64 where 1 <= self && self <= 9
+
+@derive(bloody.Query)
+pub struct Every {
+    pub order: Order,
+    pub word: Word,
+    pub shift: i64 = 0,
+    pub title: str = "none",
+    pub count: Option<Count>,
+    pub short: Option<Word>,
+    pub orders: Vec<Order>,
+    pub ids: Vec<u64>,
+    pub shifts: Vec<i64>,
+    pub flags: Vec<bool>,
+    pub names: Vec<str>,
+}
+
+@derive(bloody.Route)
+pub fn get_every(_access: bloody.Public, every: Every) -> str {
+    let count: u64 = if every.count is .Some(c) { c } else { 0 }
+    let short: str = if every.short is .Some(w) {
+        let written: str = w
+        written
+    } else {
+        "-"
+    }
+    let orders: Vec<str> = [std.json.encode(o) for o in every.orders]
+    let ids: Vec<str> = ["${n}" for n in every.ids]
+    let shifts: Vec<str> = ["${n}" for n in every.shifts]
+    let flags: Vec<str> = ["${f}" for f in every.flags]
+    let chosen = std.json.encode(every.order).replace("\"", "")
+    let word: str = every.word
+    "${chosen} ${word} ${every.shift} ${count} ${short} [${std.text.join(orders, ",").replace("\"", "")}] [${std.text.join(ids, ",")}] [${std.text.join(shifts, ",")}] [${std.text.join(flags, ",")}] [${std.text.join(every.names, ",")}]"
+}
+
+layer EveryOnly: bloody.Api {
+    fn routes(mut call: bloody.Call) { Route_for_get_every(mut call) }
+}
+
+test "a query reads enums, signed numbers, options and repeated keys" {
+    provide { std.sys.Stdio.Capture } {
+        provide { EveryOnly } {
+            provide { bloody.App("tutorial", "0.1.0") } {
+                assert text(ask(.Get, "/every?order=most_read&word=any"))
+                    == "\"most_read any 0 0 - [] [] [] [] []\""
+                assert text(
+                    ask(
+                        .Get,
+                        "/every?order=newest&word=a+b&shift=-3&count=4&short=hi&orders=newest&orders=most_read&ids=1&ids=2&shifts=-1&flags=true&names=x%26y&names=",
+                    ),
+                ) == "\"newest a b -3 4 hi [newest,most_read] [1,2] [-1] [true] [x&y,]\""
+                // A repeated single value: the first counts.
+                assert text(ask(.Get, "/every?order=newest&word=any&order=nope"))
+                    .starts_with("\"newest ")
+                let wrong = ask(.Get, "/every?order=MostRead&word=any")
+                assert wrong.status == 422
+                assert text(wrong).contains(
+                    "order: expected one of `newest`, `most_read`, found MostRead",
+                )
+                for query in [
+                    "orders=newest&orders=old",
+                    "word=",
+                    "shift=1.5",
+                    "shift=9223372036854775808",
+                    "count=10",
+                    "short=aaaaaaaaaaaaaaaaaaaaa",
+                    "ids=1&ids=x",
+                    "shifts=x",
+                    "flags=yes",
+                    "names=%FF",
+                ] {
+                    let base: str = if query.starts_with("word=") { "" } else { "&word=any" }
+                    let bad = ask(.Get, "/every?order=newest${base}&${query}")
+                    let name = query.split("=")[0].clone()
+                    assert bad.status == 422
+                    assert text(bad).contains("\"field\":\"${name}\"")
+                }
+                let document = text(ask(.Get, "/openapi.json"))
+                assert document.contains(
+                    "{\"name\":\"ids\",\"in\":\"query\",\"required\":false,\"schema\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9223372036854775807}}}",
+                )
+                assert document.contains(
+                    "{\"name\":\"count\",\"in\":\"query\",\"required\":false,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,",
+                )
+                assert document.contains("\"field\":{\"type\":\"string\"}")
+            }
+        }
+    }
+}
+
+test "a path value is percent-decoded once" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        provide { Routes } {
+            provide { bloody.App("tutorial", "0.1.0") } {
+                assert text(ask(.Get, "/greetings/caf%C3%A9")) == "\"hello, café\""
+                assert text(ask(.Get, "/greetings/a+b%20c")) == "\"hello, a+b c\""
+                assert text(ask(.Get, "/greetings/%2541")) == "\"hello, %41\""
+                assert text(ask(.Get, "/shelves/%34")) == "\"shelf 4 is on floor 2\""
+                // An encoded slash never reaches a handler.
+                assert ask(.Get, "/greetings/a%2Fb").status == 404
+                assert ask(.Get, "/greetings%2Fada").status == 404
+                assert ask(.Get, "/greetings/%2E%2E").status == 404
+                assert ask(.Get, "/greetings/a%2F..").status == 404
+                let bytes = ask(.Get, "/greetings/%FF")
+                assert bytes.status == 422
+                assert text(bytes).contains("\"field\":\"name\"")
+                // Blood's server refuses a malformed escape before routing.
+                assert ask(.Get, "/greetings/%zz").status == 400
+                assert ask(.Get, "/greetings/%4").status == 400
+            }
+        }
+    }
+}
+
+test "a refusal names its field, and only when one input is at fault" {
+    provide {
+        sql.sqlite.MemoryWith(.{ migrations: migrations() }),
+        std.sys.Clock.Test,
+        std.sys.Random.Live,
+        std.sys.Stdio.Capture,
+    } {
+        provide { Routes } {
+            provide { bloody.App("tutorial", "0.1.0") } {
+                let stars = ask(
+                    .Post,
+                    "/reviews",
+                    "",
+                    "{\"title\":\"Dune\",\"stars\":9,\"genre\":\"Fiction\"}",
+                )
+                assert text(stars).contains("\"field\":\"stars\"")
+                assert text(ask(.Get, "/shelves/12")).contains("\"field\":\"shelf\"")
+                assert text(ask(.Get, "/estimates")).contains("\"field\":\"pages\"")
+                assert text(ask(.Get, "/search?genre=Poetry")).contains(
+                    "one of `Fiction`, `History`, `Science`",
+                )
+                assert text(ask(.Get, "/search?genre=History&tag=a&tag=b&year=-500"))
+                    == "[\"genre \\\"History\\\"\",\"tag a\",\"tag b\",\"year -500\"]"
+                let ada = sign_up("ada@example.com")
+                let keyless = ask(.Post, "/logs", ada, "{\"book\":1,\"pages\":20}")
+                assert text(keyless).contains("\"field\":\"Idempotency-Key\"")
+                let broken = ask(.Post, "/reviews", "", "{\"title\":\"Dune\",")
+                assert broken.status == 422
+                assert !text(broken).contains("\"field\"")
+                assert !text(ask(.Get, "/nothing")).contains("\"field\"")
+                assert !text(ask(.Get, "/me")).contains("\"field\"")
+            }
+        }
+    }
+}

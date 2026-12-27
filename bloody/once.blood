@@ -32,6 +32,7 @@ pub fn begin_once(
                 422,
                 "bad_input",
                 "Idempotency-Key: expected a header of 1 to 255 bytes, new for each request you mean to make",
+                .Some("Idempotency-Key"),
             ),
         }
     }

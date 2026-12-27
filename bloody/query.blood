@@ -12,94 +12,122 @@ pub struct BadInput {
 
 @deriver(derive_query, uses: [
     query_text,
-    query_number,
-    bad_number,
-    BadInput,
+    query_all,
     query_has,
-    query_bool,
-    optional_number,
-    optional_text,
+    parse_number,
+    parse_signed,
+    parse_bool,
+    parse_enum,
+    bad_number,
+    bad_text,
+    BadInput,
+    std.Option,
 ])
 pub trait Query {
     fn from_query(query: str) -> Self fails { BadInput }
 }
 
-pub fn query_text(query: str, name: str) -> str fails { BadInput } {
-    try {
-        std.url.query_param(query, name)?
-    } catch {
-        std.NotFound {} => fail BadInput {
-            field: name.clone(),
-            expected: "a value",
-            found: "nothing",
-        },
-        std.Malformed { .. } => fail BadInput {
-            field: name.clone(),
-            expected: "percent-encoded UTF-8",
-            found: "malformed text",
-        },
+/// Every value of the key `name`, in order. Other keys are not read, so a broken one of them
+/// cannot be blamed on `name`.
+pub fn query_all(query: str, name: str) -> Vec<str> fails { BadInput } {
+    let found: Vec<str> = []
+    for pair in query.split("&") {
+        let cut: u64 = pair.split("=")[0].len()
+        let key: str = ""
+        let value: str = ""
+        try {
+            std.url.decode_component(pair[0..cut], mut key)?
+        } catch {
+            std.Malformed { .. } => continue,
+        }
+        if pair.len() == 0 || key != name { continue }
+        if cut < pair.len() {
+            try {
+                std.url.decode_component(pair[cut + 1..pair.len()], mut value)?
+            } catch {
+                std.Malformed { .. } => fail bad_text(
+                    name,
+                    "percent-encoded UTF-8",
+                    "malformed text",
+                ),
+            }
+        }
+        found.push(value)
     }
+    found
+}
+
+/// The first value of the key `name`.
+pub fn query_text(query: str, name: str) -> str fails { BadInput } {
+    let all = query_all(query, name)?
+    if all.len() == 0 {
+        fail BadInput { field: name.clone(), expected: "a value", found: "nothing" }
+    }
+    all[0].clone()
 }
 
 pub fn query_has(query: str, name: str) -> bool {
     try {
-        let _ = std.url.query_param(query, name)?
-        true
+        query_all(query, name)?.len() > 0
     } catch {
-        std.NotFound {} => false,
-        std.Malformed { .. } => true,
+        BadInput { .. } => true,
     }
 }
 
-pub fn query_number(query: str, name: str) -> u64 fails { BadInput } {
-    let text = query_text(query, name)?
+pub fn parse_number(name: str, text: str) -> u64 fails { BadInput } {
     let number: u64 = try {
         std.num.parse_u64(text)?
     } catch {
-        std.Malformed { .. } => fail BadInput {
-            field: name.clone(),
-            expected: "a whole number",
-            found: text.clone(),
-        },
-        std.Overflow => fail BadInput {
-            field: name.clone(),
-            expected: "a whole number up to ${MAX_ID}",
-            found: text.clone(),
-        },
+        std.Malformed { .. } => fail bad_text(name, "a whole number", text),
+        std.Overflow => fail bad_text(name, "a whole number up to ${MAX_ID}", text),
     }
-    if number > MAX_ID {
-        fail BadInput {
-            field: name.clone(),
-            expected: "a whole number up to ${MAX_ID}",
-            found: text.clone(),
-        }
-    }
+    if number > MAX_ID { fail bad_text(name, "a whole number up to ${MAX_ID}", text) }
     number
 }
 
-pub fn query_bool(query: str, name: str) -> bool fails { BadInput } {
-    let text = query_text(query, name)?
-    match text {
-        "true" => true,
-        "false" => false,
-        _ => fail BadInput {
-            field: name.clone(),
-            expected: "`true` or `false`",
-            found: text.clone(),
-        },
+pub fn parse_signed(name: str, text: str) -> i64 fails { BadInput } {
+    try {
+        std.num.parse_i64(text)?
+    } catch {
+        std.Malformed { .. } => fail bad_text(name, "a whole number", text),
+        std.Overflow => fail bad_text(
+            name,
+            "a whole number from ${std.i64.MIN} to ${std.i64.MAX}",
+            text,
+        ),
     }
 }
 
-pub fn optional_number(query: str, name: str) -> Option<u64> fails { BadInput } {
-    if query_has(query, name) { .Some(query_number(query, name)?) } else { .None }
+pub fn parse_bool(name: str, text: str) -> bool fails { BadInput } {
+    match text {
+        "true" => true,
+        "false" => false,
+        _ => fail bad_text(name, "`true` or `false`", text),
+    }
 }
 
-pub fn optional_text(query: str, name: str) -> Option<str> fails { BadInput } {
-    if query_has(query, name) { .Some(query_text(query, name)?) } else { .None }
+/// Reads an enum of plain names as `std.Json` writes them. `all` lists its variants.
+pub fn parse_enum<T: std.Json>(name: str, text: str, move all: Vec<T>) -> T fails { BadInput } {
+    try {
+        std.json.decode_bytes<T>(std.json.encode(text))?
+    } catch {
+        std.json.Bad { .. } => {
+            let names: Vec<str> = []
+            for i in 0..all.len() {
+                let written = std.json.encode<T>(all[i])
+                names.push("`${written[1..written.len() - 1]}`")
+            }
+            fail bad_text(name, "one of ${std.text.join(names, ", ")}", text)
+        },
+    }
 }
 
 pub fn bad_number(name: str, expected: str, found: u64) -> BadInput {
     BadInput { field: name.clone(), expected: expected.clone(), found: "${found}" }
+}
+
+pub fn bad_text(name: str, expected: str, found: str) -> BadInput {
+    BadInput { field: name.clone(), expected: expected.clone(), found: found.clone() }
 }
 
 @budget(max_steps: 4000000)
@@ -116,52 +144,45 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let std.meta.DefShape.Struct { fields, .. } = info.shape else {
         fail refuse("", "`bloody.Query` goes on a struct; `${info.name}` is not one")
     }
-    let read_text = s.uses[0]
-    let read_number = s.uses[1]
-    let has = s.uses[4]
-    let bad = s.uses[2]
+    let read_text = std.meta.declared_use(s, "bloody.query_text")?
+    let read_all = std.meta.declared_use(s, "bloody.query_all")?
+    let has = std.meta.declared_use(s, "bloody.query_has")?
     let b = std.meta.builder(s)
     let query = std.meta.param(mut b, 0u32)
     let inits: Vec<std.meta.FieldInit> = []
     for f in fields {
         let key = std.meta.str_lit(mut b, f.name)
-        let value: std.meta.Expr = if f.refined is .Some(r) {
-            if !std.meta.is_u64(s, r.base) {
+        let one = quote { $read_text($query, $key)? }
+        let value: std.meta.Expr = if std.meta.instance_item(s, f.ty, "std.Option") is .Some(inner) {
+            let found = scalar_value(s, mut b, f, inner, .None, key, one)?
+            let option = std.meta.declared_use(s, "std.Option")?
+            let some = std.meta.push_expr(mut b, std.meta.ExprNode.EnumInit {
+                ty: option,
+                type_args: [inner],
+                variant: "Some",
+                fields: [std.meta.FieldInit { name: "value", value: found }],
+            })
+            let none = std.meta.push_expr(mut b, std.meta.ExprNode.EnumInit {
+                ty: option,
+                type_args: [inner],
+                variant: "None",
+                fields: [],
+            })
+            let present = quote { $has($query, $key) }
+            std.meta.if_expr(mut b, present, some, none)
+        } else if std.meta.instance_item(s, f.ty, "std.Vec") is .Some(inner) {
+            if !(f.default is std.meta.Default.Required) {
                 fail refuse(
                     f.name,
-                    "`bloody.Query` reads refined `u64` fields so far; `${f.name}` has another base",
+                    "`${f.name}` is empty when no value is given; leave out its default",
                 )
             }
-            let std.meta.TyNode.Named { def, .. } = std.meta.ty_node(s, f.ty) else {
-                fail refuse(f.name, "`${f.name}` has a rule but no named type")
-            }
-            let raw = "raw_${f.name}"
-            let read = quote { $read_number($query, $key)? }
-            let here = std.meta.local(mut b, raw)
-            let what = std.meta.str_lit(mut b, std.meta.refined_what(r))
-            let broken = quote { fail $bad($key, $what, $here) }
-            std.meta.refine_guard(mut b, raw, def, r, read, broken)
-        } else if std.meta.is_u64(s, f.ty) {
-            quote { $read_number($query, $key)? }
-        } else if std.meta.is_str(s, f.ty) {
-            quote { $read_text($query, $key)? }
-        } else if std.meta.ty_node(s, f.ty) is std.meta.TyNode.Bool {
-            let read_bool = s.uses[5]
-            quote { $read_bool($query, $key)? }
-        } else if std.meta.instance_item(s, f.ty, "std.Option") is .Some(inner) {
-            let read = if std.meta.is_u64(s, inner) {
-                s.uses[6]
-            } else if std.meta.is_str(s, inner) {
-                s.uses[7]
-            } else {
-                fail refuse(f.name, "an optional query value is `Option<str>` or `Option<u64>`")
-            }
-            quote { $read($query, $key)? }
+            let each = std.meta.local(mut b, "bloody_text")
+            let item = scalar_value(s, mut b, f, inner, .None, key, each)?
+            let source = quote { $read_all($query, $key)? }
+            collected(mut b, f.ty, source, item)
         } else {
-            fail refuse(
-                f.name,
-                "`bloody.Query` reads `str`, `u64`, `bool`, `Option<str>` and `Option<u64>`",
-            )
+            scalar_value(s, mut b, f, f.ty, f.refined, key, one)?
         }
         let filled: std.meta.Expr = match f.default {
             .Required => value,
@@ -183,4 +204,114 @@ priv fn query_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     }
     let made = std.meta.quote_record(mut b, s.target, inits)
     std.meta.emit_one(b, "from_query", std.meta.OverflowMode.Default, made)
+}
+
+/// The list of `item`, one for each `bloody_text` in `source`. Built node by node: a `quote!`
+/// loop renames its binder, which `item` could then not name.
+priv fn collected(
+    mut b: std.meta.Builder,
+    list: std.meta.Ty,
+    source: std.meta.Expr,
+    item: std.meta.Expr,
+) -> std.meta.Expr {
+    let items = std.meta.local(mut b, "bloody_items")
+    let each = std.meta.ForExpr {
+        ty: std.meta.push_ty(mut b, std.meta.TyNode.Str),
+        source: std.meta.ForSource.Seq { access: .Move, seq: source },
+        else_body: .None,
+        binder: std.meta.push_pat(mut b, std.meta.PatNode.Bind { name: "bloody_text" }),
+        body: quote { Vec.push(mut $items, $item) },
+    }
+    let filling = std.meta.push_expr(mut b, std.meta.ExprNode.For { each })
+    let filled = std.meta.seq(mut b, [std.meta.Step.Do { expr: filling }], items)
+    let empty = std.meta.push_expr(mut b, std.meta.ExprNode.List { items: [], clause: .None })
+    std.meta.let_expr(mut b, "bloody_items", list, empty, filled)
+}
+
+/// The expression that reads one value of type `ty` from `text`.
+priv fn scalar_value(
+    s: std.meta.Schema,
+    mut b: std.meta.Builder,
+    f: std.meta.Field,
+    ty: std.meta.Ty,
+    refined: Option<std.meta.Refined>,
+    key: std.meta.Expr,
+    text: std.meta.Expr,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let number = std.meta.declared_use(s, "bloody.parse_number")?
+    if refined is .Some(r) {
+        let std.meta.TyNode.Named { def, .. } = std.meta.ty_node(s, ty) else {
+            fail refuse(f.name, "`${f.name}` has a rule but no named type")
+        }
+        return refined_read(s, mut b, f, def, r, key, text)?
+    }
+    if std.meta.is_u64(s, ty) { return quote { $number($key, $text)? } }
+    if std.meta.is_str(s, ty) { return text }
+    if std.meta.ty_node(s, ty) is std.meta.TyNode.Bool {
+        let boolean = std.meta.declared_use(s, "bloody.parse_bool")?
+        return quote { $boolean($key, $text)? }
+    }
+    if std.meta.ty_node(s, ty) is std.meta.TyNode.Scalar { kind: std.meta.Scalar.I64 } {
+        let signed = std.meta.declared_use(s, "bloody.parse_signed")?
+        return quote { $signed($key, $text)? }
+    }
+    if std.meta.ty_node(s, ty) is std.meta.TyNode.Named { def, .. } {
+        match std.meta.def_info(s, def).shape {
+            // A refined type inside `Option` or `Vec`.
+            std.meta.DefShape.Refined { refined: r } => {
+                return refined_read(s, mut b, f, def, r, key, text)?
+            },
+            std.meta.DefShape.Enum { variants, .. } => {
+                let all: Vec<std.meta.ListItem> = []
+                for v in variants {
+                    if v.fields.len() > 0 {
+                        fail refuse(
+                            f.name,
+                            "`${f.name}` is an enum whose `${v.name}` carries values; a query enum has plain names only",
+                        )
+                    }
+                    let unit = std.meta.enum_unit(mut b, def, v.name)
+                    all.push(std.meta.ListItem.Value { expr: unit })
+                }
+                let listed = std.meta.push_expr(
+                    mut b,
+                    std.meta.ExprNode.List { items: all, clause: .None },
+                )
+                let choose = std.meta.declared_use(s, "bloody.parse_enum")?
+                return quote { $choose::<$(ty)>($key, $text, $listed)? }
+            },
+            _ => (),
+        }
+    }
+    fail refuse(
+        f.name,
+        "`bloody.Query` reads `str`, `u64`, `i64`, `bool`, refined `str` and `u64`, enums of plain names, and `Option` or `Vec` of these",
+    )
+}
+
+priv fn refined_read(
+    s: std.meta.Schema,
+    mut b: std.meta.Builder,
+    f: std.meta.Field,
+    def: std.meta.Def,
+    r: std.meta.Refined,
+    key: std.meta.Expr,
+    text: std.meta.Expr,
+) -> std.meta.Expr fails { std.meta.Refused } {
+    let raw = "raw_${f.name}"
+    let here = std.meta.local(mut b, raw)
+    let what = std.meta.str_lit(mut b, std.meta.refined_what(r))
+    let (read, bad): (std.meta.Expr, std.meta.Def) = if std.meta.is_u64(s, r.base) {
+        let number = std.meta.declared_use(s, "bloody.parse_number")?
+        (quote { $number($key, $text)? }, std.meta.declared_use(s, "bloody.bad_number")?)
+    } else if std.meta.is_str(s, r.base) {
+        (quote { $text.clone() }, std.meta.declared_use(s, "bloody.bad_text")?)
+    } else {
+        fail refuse(
+            f.name,
+            "`bloody.Query` reads refined `str` and `u64`; `${f.name}` has another base",
+        )
+    }
+    let broken = quote { fail $bad($key, $what, $here) }
+    std.meta.refine_guard(mut b, raw, def, r, read, broken)
 }

@@ -28,6 +28,9 @@ pub struct Problem {
     pub status: u16,
     pub code: str,
     pub detail: str,
+    /// The input at fault, when one is. Left out of the answer otherwise.
+    @std.Json(omit_empty)
+    pub field: Option<str> = .None,
 }
 
 pub fn error_table<E: Error>() -> str { E.table() }
@@ -39,13 +42,19 @@ pub fn error_at<E: Error>(index: u64) -> http.Response {
     problem(status.to_u16(), cells[1], cells[2])
 }
 
-pub fn problem(status: u16, code: str, detail: str) -> http.Response {
+pub fn problem(
+    status: u16,
+    code: str,
+    detail: str,
+    field: Option<str> = .None,
+) -> http.Response {
     let title: str = http.ProblemDetails.from_status(status).title.clone()
     http.Response.problem_json(status, Problem {
         title,
         status,
         code: code.clone(),
         detail: detail.clone(),
+        field: if field is .Some(name) { .Some(name.clone()) } else { .None },
     })
 }
 
